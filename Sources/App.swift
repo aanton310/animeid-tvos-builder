@@ -25,6 +25,8 @@ struct AnimeIDTVApp: App {
 }
 
 struct RootTVView: View {
+    @ObservedObject private var authStore = AuthSessionStore.shared
+
     @State private var navigationPath: [SeriesRoute] = []
     @State private var episodeSheetTarget: EpisodeSheetTarget?
     @State private var activeStream: ResolvedStream?
@@ -51,21 +53,17 @@ struct RootTVView: View {
                     Label("Directorio", systemImage: "square.grid.2x2.fill")
                 }
 
-                CatalogView(
-                    fixedFilter: .latino,
-                    onSelectSeries: openSeries,
-                    onPlayEpisode: playEpisodeDirectlyOrChoose
-                )
-                .tabItem {
-                    Label("Latino", systemImage: "mic.fill")
-                }
+                LikedAnimesView(onSelectSeries: openSeries)
+                    .tabItem {
+                        Label("Me gusta", systemImage: "heart.fill")
+                    }
 
-                ScheduleView(
+                HistoryView(
                     onSelectSeries: openSeries,
                     onPlayEpisode: playEpisodeDirectlyOrChoose
                 )
                 .tabItem {
-                    Label("Emisión", systemImage: "calendar")
+                    Label("Historial", systemImage: "clock.arrow.circlepath")
                 }
 
                 SearchView(
@@ -75,6 +73,14 @@ struct RootTVView: View {
                 .tabItem {
                     Label("Buscar", systemImage: "magnifyingglass")
                 }
+
+                AccountView()
+                    .tabItem {
+                        Label(
+                            authStore.isLoggedIn ? "Cuenta" : "Iniciar sesión",
+                            systemImage: authStore.isLoggedIn ? "person.crop.circle.fill" : "person.crop.circle"
+                        )
+                    }
             }
             .navigationDestination(for: SeriesRoute.self) { route in
                 AnimeDetailView(seriesURL: route.url, onPlayEpisode: playEpisodeDirectlyOrChoose)
@@ -104,6 +110,11 @@ struct RootTVView: View {
             Button("Aceptar", role: .cancel) {}
         } message: {
             Text(quickResolveError ?? "")
+        }
+        .task {
+            if authStore.isLoggedIn {
+                await authStore.refreshSession()
+            }
         }
     }
 

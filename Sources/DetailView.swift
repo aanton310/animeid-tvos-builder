@@ -5,9 +5,13 @@ struct AnimeDetailView: View {
     let onPlayEpisode: (URL) -> Void
 
     @ObservedObject private var history = WatchHistoryStore.shared
+    @ObservedObject private var likedStore = LikedAnimesStore.shared
+    @ObservedObject private var authStore = AuthSessionStore.shared
 
     @State private var detail: AnimeDetail?
     @State private var isLoading = true
+    @State private var isUpdatingLike = false
+    @State private var likeNotice: String?
     @State private var errorMessage: String?
 
     var body: some View {
@@ -56,7 +60,9 @@ struct AnimeDetailView: View {
     }
 
     private func headerSection(_ detail: AnimeDetail) -> some View {
-        HStack(alignment: .top, spacing: 44) {
+        let isLiked = detail.reaction.isLiked || likedStore.isLiked(seriesURL: detail.seriesURL)
+
+        return HStack(alignment: .top, spacing: 44) {
             AsyncImage(url: detail.imageURL) { phase in
                 switch phase {
                 case .success(let image):
@@ -112,8 +118,31 @@ struct AnimeDetailView: View {
                         }
                         .buttonStyle(.bordered)
                     }
+
+                    Button {
+                        Task { await toggleLike(detail) }
+                    } label: {
+                        if isUpdatingLike {
+                            ProgressView()
+                        } else {
+                            let countLabel = detail.reaction.likeCount > 0 ? " (\(detail.reaction.likeCount))" : ""
+                            Label(
+                                (isLiked ? "Me gusta" : "Dar Me gusta") + countLabel,
+                                systemImage: isLiked ? "heart.fill" : "heart"
+                            )
+                        }
+                    }
+                    .buttonStyle(.bordered)
+                    .tint(isLiked ? .pink : .white)
+                    .disabled(isUpdatingLike)
                 }
                 .padding(.top, 8)
+
+                if let likeNotice {
+                    Text(likeNotice)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             }
         }
     }
@@ -182,11 +211,48 @@ struct AnimeDetailView: View {
         isLoading = true
         errorMessage = nil
         do {
-            detail = try await AnimeIDService.shared.fetchAnimeDetail(url: seriesURL)
+            let fetched = try await AnimeIDService.shared.fetchAnimeDetail(url: seriesURL)
+            detail = fetched
+            if fetched.reaction.isLiked {
+                likedStore.setLiked(true, detail: fetched)
+            }
         } catch {
             errorMessage = error.localizedDescription
         }
         isLoading = false
+    }
+
+    private func toggleLike(_ currentDetail: AnimeDetail) async {
+        isUpdatingLike = true
+        likeNotice = nil
+
+        let currentLiked = currentDetail.reaction.isLiked || likedStore.isLiked(seriesURL: currentDetail.seriesURL)
+
+        if authStore.isLoggedIn,
+           let actionURL = currentDetail.reaction.actionURL,
+           let token = currentDetail.reaction.csrfToken {
+            do {
+                let result = try await AnimeIDService.shared.toggleHeartReaction(actionURL: actionURL, csrfToken: token)
+                detail?.reaction.isLiked = result.isLiked
+                detail?.reaction.likeCount = result.likeCount
+                likedStore.setLiked(result.isLiked, detail: currentDetail)
+                likeNotice = result.isLiked ? "Añadido a Me gusta y sincronizado con animeid.online." : "Quitado de Me gusta."
+            } catch {
+                let nextState = !currentLiked
+                detail?.reaction.isLiked = nextState
+                likedStore.setLiked(nextState, detail: currentDetail)
+                likeNotice = error.localizedDescription
+            }
+        } else {
+            let nextState = !currentLiked
+            detail?.reaction.isLiked = nextState
+            likedStore.setLiked(nextState, detail: currentDetail)
+            likeNotice = nextState
+                ? "Guardado en Me gusta (inicia sesión en Cuenta para sincronizar con la web)."
+                : "Quitado de Me gusta."
+        }
+
+        isUpdatingLike = false
     }
 }
 
@@ -337,9 +403,8 @@ struct EpisodeResolverSheet: View {
         do {
             let stream = try await AnimeIDService.shared.resolveStream(
                 for: mirror,
-                title: info.episodeTitle,
-                episodeURL: episodeURL,
-                nextEpisodeURL: info.nextEpisodeURL
+                info: info,
+                episodeURL: episodeURL
             )
             dismiss()
             onPlayStream(stream)

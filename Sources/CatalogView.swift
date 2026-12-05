@@ -7,6 +7,7 @@ struct CatalogView: View {
 
     @State private var selectedFilter: AnimeDirectoryFilter
     @State private var items: [AnimeCard] = []
+    @State private var scheduleDays: [ScheduleDay] = []
     @State private var currentPage = 1
     @State private var isLoading = false
     @State private var errorMessage: String?
@@ -50,14 +51,14 @@ struct CatalogView: View {
                         .padding(.horizontal, 60)
                 }
 
-                if isLoading && items.isEmpty {
+                if isLoading && items.isEmpty && scheduleDays.isEmpty {
                     HStack {
                         Spacer()
                         ProgressView().scaleEffect(1.4)
                         Spacer()
                     }
                     .padding(.top, 120)
-                } else if let errorMessage, items.isEmpty {
+                } else if let errorMessage, items.isEmpty && scheduleDays.isEmpty {
                     VStack(spacing: 16) {
                         Text(errorMessage)
                             .font(.headline)
@@ -68,6 +69,47 @@ struct CatalogView: View {
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.top, 100)
+                } else if selectedFilter == .schedule {
+                    LazyVStack(alignment: .leading, spacing: 36) {
+                        ForEach(scheduleDays) { day in
+                            VStack(alignment: .leading, spacing: 14) {
+                                Text(day.dayTitle)
+                                    .font(.title3.weight(.bold))
+                                    .padding(.horizontal, 60)
+
+                                ScrollView(.horizontal, showsIndicators: false) {
+                                    LazyHStack(spacing: 32) {
+                                        ForEach(day.items) { item in
+                                            let card = AnimeCard(
+                                                id: item.id,
+                                                title: item.title,
+                                                seriesTitle: item.title,
+                                                episodeLabel: [item.episodeLabel, item.time].filter { !$0.isEmpty }.joined(separator: " · "),
+                                                imageURL: item.imageURL,
+                                                url: item.url,
+                                                badge: item.state.isEmpty ? "TV" : item.state,
+                                                audioBadge: item.audioBadge,
+                                                timeAgo: "",
+                                                isEpisode: item.isEpisode
+                                            )
+                                            Button {
+                                                if item.isEpisode {
+                                                    onPlayEpisode(item.url)
+                                                } else {
+                                                    onSelectSeries(item.url)
+                                                }
+                                            } label: {
+                                                AnimePosterCard(card: card)
+                                            }
+                                            .buttonStyle(.card)
+                                        }
+                                    }
+                                    .padding(.horizontal, 60)
+                                    .padding(.vertical, 16)
+                                }
+                            }
+                        }
+                    }
                 } else {
                     LazyVGrid(columns: columns, spacing: 48) {
                         ForEach(items) { card in
@@ -116,8 +158,14 @@ struct CatalogView: View {
         isLoading = true
         errorMessage = nil
         currentPage = 1
+        items = []
+        scheduleDays = []
         do {
-            items = try await AnimeIDService.shared.fetchDirectory(filter: filter, page: 1)
+            if filter == .schedule {
+                scheduleDays = try await AnimeIDService.shared.fetchSchedule()
+            } else {
+                items = try await AnimeIDService.shared.fetchDirectory(filter: filter, page: 1)
+            }
         } catch {
             errorMessage = error.localizedDescription
         }

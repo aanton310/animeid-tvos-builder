@@ -33,6 +33,13 @@ struct EpisodeItem: Identifiable, Hashable {
     let audioBadge: String
 }
 
+struct ReactionState: Hashable {
+    var actionURL: URL?
+    var csrfToken: String?
+    var isLiked: Bool
+    var likeCount: Int
+}
+
 struct AnimeDetail: Identifiable, Hashable {
     let id: String
     let title: String
@@ -48,6 +55,34 @@ struct AnimeDetail: Identifiable, Hashable {
     let season: String
     let genres: [String]
     let episodes: [EpisodeItem]
+    var reaction: ReactionState
+}
+
+struct LikedAnimeItem: Identifiable, Codable, Hashable {
+    let id: String
+    let title: String
+    let seriesURL: URL
+    let imageURL: URL?
+    let type: String
+    let addedAt: Date
+}
+
+struct WatchHistoryEntry: Identifiable, Codable, Hashable {
+    let id: String
+    let episodeTitle: String
+    let seriesTitle: String?
+    let episodeURL: URL
+    let seriesURL: URL?
+    let imageURL: URL?
+    let watchedAt: Date
+}
+
+struct AuthUser: Identifiable, Codable, Hashable {
+    let id: String
+    let displayName: String
+    let loginIdentifier: String
+    let logoutURL: URL?
+    let logoutToken: String?
 }
 
 enum MirrorProvider: String, Hashable {
@@ -79,6 +114,7 @@ struct EpisodeInfo: Hashable {
     let episodeTitle: String
     let seriesTitle: String?
     let seriesURL: URL?
+    let imageURL: URL?
     let prevEpisodeURL: URL?
     let nextEpisodeURL: URL?
     let mirrors: [VideoMirror]
@@ -88,6 +124,9 @@ struct ResolvedStream: Identifiable, Hashable {
     let id = UUID()
     let title: String
     let subtitle: String
+    let seriesTitle: String?
+    let seriesURL: URL?
+    let imageURL: URL?
     let streamURL: URL
     let headers: [String: String]
     let providerName: String
@@ -119,6 +158,7 @@ enum AnimeDirectoryFilter: String, CaseIterable, Identifiable {
     case latino = "Audio Latino"
     case movies = "Películas"
     case ongoing = "En emisión"
+    case schedule = "Calendario"
 
     var id: String { rawValue }
 
@@ -134,6 +174,8 @@ enum AnimeDirectoryFilter: String, CaseIterable, Identifiable {
             return "/anime/?type=Movie&order=update"
         case .ongoing:
             return "/anime/?status=Ongoing&order=update"
+        case .schedule:
+            return "/calendario/"
         }
     }
 }

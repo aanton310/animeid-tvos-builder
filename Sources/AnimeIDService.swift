@@ -3,6 +3,7 @@ import Foundation
 enum AnimeIDError: LocalizedError {
     case invalidURL
     case networkError(String)
+    case authError(String)
     case noPlayableStreamFound
 
     var errorDescription: String? {
@@ -10,6 +11,8 @@ enum AnimeIDError: LocalizedError {
         case .invalidURL:
             return "URL no válida."
         case .networkError(let message):
+            return message
+        case .authError(let message):
             return message
         case .noPlayableStreamFound:
             return "No se encontró un flujo de video compatible sin publicidad para este episodio."
@@ -23,6 +26,11 @@ struct HomeFeed {
     let ranking: [AnimeCard]
 }
 
+struct ProfileSessionResult {
+    let user: AuthUser?
+    let likedAnimes: [AnimeCard]
+}
+
 final class AnimeIDService {
     static let shared = AnimeIDService()
 
@@ -34,11 +42,174 @@ final class AnimeIDService {
         let config = URLSessionConfiguration.default
         config.timeoutIntervalForRequest = 20
         config.timeoutIntervalForResource = 30
+        config.httpCookieStorage = HTTPCookieStorage.shared
+        config.httpCookieAcceptPolicy = .always
+        config.httpShouldSetCookies = true
         config.httpAdditionalHeaders = [
             "User-Agent": userAgent,
             "Accept-Language": "es-ES,es;q=0.9,en;q=0.8"
         ]
         self.session = URLSession(configuration: config)
+    }
+
+    // MARK: - Auth & Reactions
+
+    func login(identifier: String, password: String) async throws -> AuthUser {
+        let loginURL = baseURL.appendingPathComponent("login")
+        let (loginHTML, _) = try await fetchHTMLWithResponse(url: loginURL)
+
+        guard let token = extractCSRFToken(from: loginHTML) else {
+            throw AnimeIDError.authError("No se pudo obtener el token de seguridad de animeid.online.")
+        }
+
+        var request = URLRequest(url: loginURL)
+        request.httpMethod = "POST"
+        request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue("application/x-www-form-urlencoded; charset=utf-8", forHTTPHeaderField: "Content-Type")
+        request.setValue(token, forHTTPHeaderField: "X-CSRF-TOKEN")
+        request.setValue("https://animeid.online", forHTTPHeaderField: "Origin")
+        request.setValue(loginURL.absoluteString, forHTTPHeaderField: "Referer")
+        request.httpBody = formEncodedBody([
+            ("_token", token),
+            ("login", identifier.trimmingCharacters(in: .whitespacesAndNewlines)),
+            ("password", password)
+        ])
+
+        let (data, response) = try await session.data(for: request)
+        guard let http = response as? HTTPURLResponse else {
+            throw AnimeIDError.authError("Respuesta inválida del servidor.")
+        }
+
+        let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+        if (200...299).contains(http.statusCode), json?["authenticated"] as? Bool == true {
+            return AuthUser(
+                id: identifier.lowercased(),
+                displayName: identifier.trimmingCharacters(in: .whitespacesAndNewlines),
+                loginIdentifier: identifier.trimmingCharacters(in: .whitespacesAndNewlines),
+                logoutURL: nil,
+                logoutToken: token
+            )
+        }
+
+        if let errors = json?["errors"] as? [String: [String]] {
+            let messages = errors.values.flatMap { $0 }.filter { !$0.isEmpty }
+            if !messages.isEmpty {
+                throw AnimeIDError.authError(messages.joined(separator: "\n"))
+            }
+        }
+        if let msg = json?["message"] as? String, !msg.isEmpty {
+            throw AnimeIDError.authError(msg)
+        }
+        if http.statusCode == 419 {
+            throw AnimeIDError.authError("La sesión de acceso caducó. Inténtalo de nuevo.")
+        }
+        if http.statusCode == 429 {
+            throw AnimeIDError.authError("Demasiados intentos. Espera un momento antes de volver a intentar.")
+        }
+        throw AnimeIDError.authError("Usuario o contraseña incorrectos.")
+    }
+
+    func fetchProfileSession(fallbackIdentifier: String) async throws -> ProfileSessionResult {
+        let perfilURL = baseURL.appendingPathComponent("perfil")
+        let (html, finalURL) = try await fetchHTMLWithResponse(url: perfilURL)
+
+        if finalURL.path.contains("/login") || html.contains(#"action="/login""#) && !html.contains("logout") {
+            return ProfileSessionResult(user: nil, likedAnimes: [])
+        }
+
+        let displayName = firstMatch(#"<h1[^>]*>(.*?)</h1>"#, in: html).map(cleanHTMLText)
+            ?? firstMatch(#"class="[^"]*account-user[^"]*"[^>]*>(.*?)<"#, in: html).map(cleanHTMLText)
+            ?? (fallbackIdentifier.isEmpty ? "Mi cuenta AnimeID" : fallbackIdentifier)
+
+        let logoutMatch = allMatches(#"<form[^>]*action="([^"]*logout[^"]*)"[^>]*>(.*?)</form>"#, in: html).first
+        let logoutURL = logoutMatch.flatMap { $0.count >= 2 ? resolveURL($0[1]) : nil }
+        let logoutToken = logoutMatch.flatMap { $0.count >= 3 ? extractCSRFToken(from: $0[2]) : nil }
+            ?? extractCSRFToken(from: html)
+
+        var likedAnimes = parseCatalogCards(from: html)
+        if likedAnimes.isEmpty {
+            // Fallback: extract any /anime/<slug>/ links with titles inside profile page
+            var seen = Set<String>()
+            for m in allMatches(#"<a[^>]*href="(/anime/[^"]+)"[^>]*>(.*?)</a>"#, in: html) where m.count >= 3 {
+                guard let url = resolveURL(m[1]) else { continue }
+                let cleanTitle = cleanHTMLText(m[2])
+                guard !cleanTitle.isEmpty, !seen.contains(url.absoluteString) else { continue }
+                seen.insert(url.absoluteString)
+                let img = extractBestImageURL(from: m[0])
+                likedAnimes.append(AnimeCard(
+                    id: url.absoluteString,
+                    title: cleanTitle,
+                    seriesTitle: cleanTitle,
+                    episodeLabel: "",
+                    imageURL: img,
+                    url: url,
+                    badge: "Anime",
+                    audioBadge: "",
+                    timeAgo: "",
+                    isEpisode: false
+                ))
+            }
+        }
+
+        let user = AuthUser(
+            id: (fallbackIdentifier.isEmpty ? displayName : fallbackIdentifier).lowercased(),
+            displayName: displayName.isEmpty ? "Mi cuenta AnimeID" : displayName,
+            loginIdentifier: fallbackIdentifier,
+            logoutURL: logoutURL,
+            logoutToken: logoutToken
+        )
+        return ProfileSessionResult(user: user, likedAnimes: likedAnimes)
+    }
+
+    func logout(user: AuthUser?) async {
+        if let logoutURL = user?.logoutURL ?? URL(string: "https://animeid.online/logout"),
+           let token = user?.logoutToken {
+            var request = URLRequest(url: logoutURL)
+            request.httpMethod = "POST"
+            request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+            request.setValue("application/x-www-form-urlencoded; charset=utf-8", forHTTPHeaderField: "Content-Type")
+            request.setValue(token, forHTTPHeaderField: "X-CSRF-TOKEN")
+            request.httpBody = formEncodedBody([("_token", token)])
+            _ = try? await session.data(for: request)
+        }
+
+        if let cookies = HTTPCookieStorage.shared.cookies(for: baseURL) {
+            for cookie in cookies {
+                HTTPCookieStorage.shared.deleteCookie(cookie)
+            }
+        }
+    }
+
+    func toggleHeartReaction(actionURL: URL, csrfToken: String) async throws -> (isLiked: Bool, likeCount: Int) {
+        var request = URLRequest(url: actionURL)
+        request.httpMethod = "POST"
+        request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue("application/x-www-form-urlencoded; charset=utf-8", forHTTPHeaderField: "Content-Type")
+        request.setValue(csrfToken, forHTTPHeaderField: "X-CSRF-TOKEN")
+        request.setValue("https://animeid.online", forHTTPHeaderField: "Origin")
+        request.setValue("https://animeid.online/", forHTTPHeaderField: "Referer")
+        request.httpBody = formEncodedBody([
+            ("_token", csrfToken),
+            ("reaction", "heart")
+        ])
+
+        let (data, response) = try await session.data(for: request)
+        guard let http = response as? HTTPURLResponse else {
+            throw AnimeIDError.networkError("Respuesta inválida al guardar Me gusta.")
+        }
+        if http.statusCode == 401 || http.statusCode == 419 {
+            throw AnimeIDError.authError("Tu sesión caducó. Inicia sesión nuevamente en la pestaña Cuenta.")
+        }
+        guard (200...299).contains(http.statusCode),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw AnimeIDError.networkError("No se pudo actualizar Me gusta en animeid.online.")
+        }
+
+        let mine = json["mine"] as? [String] ?? []
+        let counts = json["counts"] as? [String: Int] ?? [:]
+        return (mine.contains("heart"), counts["heart"] ?? 0)
     }
 
     // MARK: - Public Endpoints
@@ -129,6 +300,8 @@ final class AnimeIDService {
             }
         }
 
+        let reactionState = parseReactionState(from: html)
+
         return AnimeDetail(
             id: url.absoluteString,
             title: title,
@@ -143,7 +316,47 @@ final class AnimeIDService {
             studio: meta["Estudio"] ?? "",
             season: meta["Temporada"] ?? "",
             genres: genres,
-            episodes: episodes
+            episodes: episodes,
+            reaction: reactionState
+        )
+    }
+
+    private func parseReactionState(from html: String) -> ReactionState {
+        guard let block = firstMatch(#"<section[^>]*data-content-reactions[^>]*>(.*?)</section>"#, in: html) else {
+            return ReactionState(actionURL: nil, csrfToken: nil, isLiked: false, likeCount: 0)
+        }
+
+        var actionURL: URL?
+        var csrfToken = extractCSRFToken(from: block) ?? extractCSRFToken(from: html)
+
+        if let formMatch = allMatches(#"<form[^>]*data-content-reaction-form[^>]*action="([^"]+)"[^>]*>(.*?)</form>"#, in: block).first,
+           formMatch.count >= 3 {
+            actionURL = resolveURL(decodeEntities(formMatch[1]))
+            if let formToken = extractCSRFToken(from: formMatch[2]) {
+                csrfToken = formToken
+            }
+        } else if let anyForm = allMatches(#"<form[^>]*action="([^"]+)"[^>]*>.*?data-reaction="heart".*?</form>"#, in: block).first,
+                  anyForm.count >= 2 {
+            actionURL = resolveURL(decodeEntities(anyForm[1]))
+        }
+
+        var isLiked = false
+        var likeCount = 0
+
+        if let heartBlock = firstMatch(#"(<(?:button|a)[^>]*data-reaction="heart"[^>]*>.*?</(?:button|a)>)"#, in: block) {
+            isLiked = heartBlock.contains(#"aria-pressed="true""#)
+            if let countStr = firstMatch(#"<(?:strong|span)[^>]*data-reaction-count[^>]*>\s*(\d+)\s*</"#, in: heartBlock)
+                ?? firstMatch(#"<strong>\s*(\d+)\s*</strong>"#, in: heartBlock),
+               let parsed = Int(countStr) {
+                likeCount = parsed
+            }
+        }
+
+        return ReactionState(
+            actionURL: actionURL,
+            csrfToken: csrfToken,
+            isLiked: isLiked,
+            likeCount: likeCount
         )
     }
 
@@ -154,6 +367,9 @@ final class AnimeIDService {
             .map(cleanHTMLText)
             ?? firstMatch(#"<title>(.*?)</title>"#, in: html).map(cleanHTMLText)
             ?? "Episodio"
+
+        let imageURL = firstMatch(#"<meta\s+property="og:image"\s+content="([^"]+)""#, in: html)
+            .flatMap(resolveURL)
 
         var seriesURL: URL?
         var seriesTitle: String?
@@ -225,7 +441,6 @@ final class AnimeIDService {
             }
         }
 
-        // Prioritize natively playable ad-free mirrors (VOE HLS first, then MediaFire MP4)
         mirrors.sort { lhs, rhs in
             priorityScore(lhs.provider) < priorityScore(rhs.provider)
         }
@@ -234,18 +449,19 @@ final class AnimeIDService {
             episodeTitle: episodeTitle,
             seriesTitle: seriesTitle,
             seriesURL: seriesURL,
+            imageURL: imageURL,
             prevEpisodeURL: prevURL,
             nextEpisodeURL: nextURL,
             mirrors: mirrors
         )
     }
 
-    func resolveStream(for mirror: VideoMirror, title: String, episodeURL: URL, nextEpisodeURL: URL?) async throws -> ResolvedStream {
+    func resolveStream(for mirror: VideoMirror, info: EpisodeInfo, episodeURL: URL) async throws -> ResolvedStream {
         switch mirror.provider {
         case .voe:
-            return try await extractVOE(url: mirror.url, title: title, episodeURL: episodeURL, nextEpisodeURL: nextEpisodeURL)
+            return try await extractVOE(url: mirror.url, info: info, episodeURL: episodeURL)
         case .mediafire:
-            return try await extractMediaFire(url: mirror.url, title: title, episodeURL: episodeURL, nextEpisodeURL: nextEpisodeURL)
+            return try await extractMediaFire(url: mirror.url, info: info, episodeURL: episodeURL)
         default:
             throw AnimeIDError.noPlayableStreamFound
         }
@@ -254,12 +470,7 @@ final class AnimeIDService {
     func resolveBestPlayableStream(for info: EpisodeInfo, episodeURL: URL) async throws -> ResolvedStream {
         let playableMirrors = info.mirrors.filter { $0.provider.isNativelyPlayable }
         for mirror in playableMirrors {
-            if let resolved = try? await resolveStream(
-                for: mirror,
-                title: info.episodeTitle,
-                episodeURL: episodeURL,
-                nextEpisodeURL: info.nextEpisodeURL
-            ) {
+            if let resolved = try? await resolveStream(for: mirror, info: info, episodeURL: episodeURL) {
                 return resolved
             }
         }
@@ -268,7 +479,7 @@ final class AnimeIDService {
 
     // MARK: - Stream Extractors (Ad-Free Native Playback)
 
-    private func extractVOE(url: URL, title: String, episodeURL: URL, nextEpisodeURL: URL?) async throws -> ResolvedStream {
+    private func extractVOE(url: URL, info: EpisodeInfo, episodeURL: URL) async throws -> ResolvedStream {
         var currentURL = url
         var html = try await fetchHTML(url: currentURL, referer: "https://animeid.online/")
 
@@ -297,8 +508,11 @@ final class AnimeIDService {
 
         let origin = "\(currentURL.scheme ?? "https")://\(currentURL.host ?? "voe.sx")"
         return ResolvedStream(
-            title: title,
+            title: info.episodeTitle,
             subtitle: "VOE (Sin publicidad)",
+            seriesTitle: info.seriesTitle,
+            seriesURL: info.seriesURL,
+            imageURL: info.imageURL,
             streamURL: streamURL,
             headers: [
                 "Referer": "\(origin)/",
@@ -307,12 +521,11 @@ final class AnimeIDService {
             ],
             providerName: "VOE",
             episodeURL: episodeURL,
-            nextEpisodeURL: nextEpisodeURL
+            nextEpisodeURL: info.nextEpisodeURL
         )
     }
 
     private func decodeVOEPayload(_ encoded: String) -> [String: Any]? {
-        // 1. ROT13
         let rot13 = String(encoded.unicodeScalars.map { scalar -> Character in
             let v = scalar.value
             if v >= 65 && v <= 90 {
@@ -323,19 +536,16 @@ final class AnimeIDService {
             return Character(scalar)
         })
 
-        // 2. Strip obfuscation delimiters
         var cleaned = rot13
         for marker in ["@$", "^^", "~@", "#&", "%?", "!!", "*~", "_"] {
             cleaned = cleaned.replacingOccurrences(of: marker, with: "")
         }
 
-        // 3. Base64 decode #1
         guard let data1 = decodeBase64Flexible(cleaned),
               let step1 = String(data: data1, encoding: .utf8) else {
             return nil
         }
 
-        // 4. Shift -3
         var shiftedScalars: [UnicodeScalar] = []
         shiftedScalars.reserveCapacity(step1.unicodeScalars.count)
         for scalar in step1.unicodeScalars {
@@ -346,7 +556,6 @@ final class AnimeIDService {
         }
         let shifted = String(String.UnicodeScalarView(shiftedScalars))
 
-        // 5. Reverse + Base64 decode #2
         let reversed = String(shifted.reversed())
         guard let jsonData = decodeBase64Flexible(reversed),
               let jsonObject = try? JSONSerialization.jsonObject(with: jsonData) as? [String: Any] else {
@@ -361,7 +570,7 @@ final class AnimeIDService {
         return Data(base64Encoded: padded)
     }
 
-    private func extractMediaFire(url: URL, title: String, episodeURL: URL, nextEpisodeURL: URL?) async throws -> ResolvedStream {
+    private func extractMediaFire(url: URL, info: EpisodeInfo, episodeURL: URL) async throws -> ResolvedStream {
         let html = try await fetchHTML(url: url, referer: "https://animeid.online/")
         let directHref = firstMatch(#"id="downloadButton"[^>]*href="([^"]+)""#, in: html)
             ?? firstMatch(#"href="(https?://download[^"]+)"[^>]*id="downloadButton""#, in: html)
@@ -372,21 +581,29 @@ final class AnimeIDService {
         }
 
         return ResolvedStream(
-            title: title,
+            title: info.episodeTitle,
             subtitle: "MediaFire MP4 (Sin publicidad)",
+            seriesTitle: info.seriesTitle,
+            seriesURL: info.seriesURL,
+            imageURL: info.imageURL,
             streamURL: streamURL,
             headers: [
                 "User-Agent": userAgent
             ],
             providerName: "MediaFire",
             episodeURL: episodeURL,
-            nextEpisodeURL: nextEpisodeURL
+            nextEpisodeURL: info.nextEpisodeURL
         )
     }
 
     // MARK: - Networking
 
     private func fetchHTML(url: URL, referer: String? = nil) async throws -> String {
+        let (html, _) = try await fetchHTMLWithResponse(url: url, referer: referer)
+        return html
+    }
+
+    private func fetchHTMLWithResponse(url: URL, referer: String? = nil) async throws -> (String, URL) {
         var request = URLRequest(url: url)
         request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
         if let referer {
@@ -397,10 +614,26 @@ final class AnimeIDService {
         if let http = response as? HTTPURLResponse, !(200...399).contains(http.statusCode) {
             throw AnimeIDError.networkError("Error HTTP \(http.statusCode) al conectar con \(url.host ?? "servidor").")
         }
-        if let utf8 = String(data: data, encoding: .utf8) {
-            return utf8
-        }
-        return String(decoding: data, as: UTF8.self)
+        let html = String(data: data, encoding: .utf8) ?? String(decoding: data, as: UTF8.self)
+        return (html, response.url ?? url)
+    }
+
+    private func formEncodedBody(_ pairs: [(String, String)]) -> Data? {
+        var allowed = CharacterSet.urlQueryAllowed
+        allowed.remove(charactersIn: "+&=")
+        let encoded = pairs.map { key, value in
+            let k = key.addingPercentEncoding(withAllowedCharacters: allowed) ?? key
+            let v = value.addingPercentEncoding(withAllowedCharacters: allowed) ?? value
+            return "\(k)=\(v)"
+        }.joined(separator: "&")
+        return encoded.data(using: .utf8)
+    }
+
+    private func extractCSRFToken(from html: String) -> String? {
+        firstMatch(#"name="_token"[^>]*value="([^"]+)""#, in: html)
+            ?? firstMatch(#"value="([^"]+)"[^>]*name="_token""#, in: html)
+            ?? firstMatch(#"<meta[^>]*name="csrf-token"[^>]*content="([^"]+)""#, in: html)
+            ?? firstMatch(#""csrf"\s*:\s*"([^"]+)""#, in: html)
     }
 
     // MARK: - HTML Parsers

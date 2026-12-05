@@ -47,7 +47,7 @@ struct FullScreenPlayerContainer: View {
         NativePlayerView(stream: stream)
             .ignoresSafeArea()
             .onAppear {
-                WatchHistoryStore.shared.markWatched(stream.episodeURL)
+                WatchHistoryStore.shared.recordWatch(stream: stream)
             }
     }
 }
