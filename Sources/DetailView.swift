@@ -1,6 +1,13 @@
 import SwiftUI
 
 struct AnimeDetailView: View {
+    private enum DetailFocusTarget: Hashable {
+        case start
+        case latest
+        case like
+        case synopsisToggle
+    }
+
     let seriesURL: URL
     let onPlayEpisode: (URL) -> Void
 
@@ -11,27 +18,13 @@ struct AnimeDetailView: View {
     @State private var detail: AnimeDetail?
     @State private var isLoading = true
     @State private var isUpdatingLike = false
+    @State private var showFullSynopsis = false
     @State private var likeNotice: String?
     @State private var errorMessage: String?
+    @FocusState private var focusedAction: DetailFocusTarget?
 
     var body: some View {
         ZStack {
-            Color(red: 0.05, green: 0.06, blue: 0.08)
-                .ignoresSafeArea()
-
-            if let detail {
-                AsyncImage(url: detail.imageURL) { phase in
-                    if case .success(let image) = phase {
-                        image
-                            .resizable()
-                            .scaledToFill()
-                            .ignoresSafeArea()
-                            .blur(radius: 48)
-                            .opacity(0.28)
-                    }
-                }
-            }
-
             if isLoading {
                 ProgressView("Cargando ficha…")
                     .scaleEffect(1.3)
@@ -48,12 +41,38 @@ struct AnimeDetailView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 40) {
                         headerSection(detail)
+                            .focusSection()
                         episodesSection(detail)
+                            .focusSection()
                     }
                     .padding(.horizontal, 60)
-                    .padding(.vertical, 40)
+                    .padding(.top, 52)
+                    .padding(.bottom, 64)
                 }
             }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background {
+            ZStack {
+                Color(red: 0.05, green: 0.06, blue: 0.08)
+
+                if let imageURL = detail?.imageURL {
+                    GeometryReader { geo in
+                        AsyncImage(url: imageURL) { phase in
+                            if case .success(let image) = phase {
+                                image
+                                    .resizable()
+                                    .scaledToFill()
+                                    .frame(width: geo.size.width, height: geo.size.height)
+                                    .clipped()
+                                    .blur(radius: 48)
+                                    .opacity(0.26)
+                            }
+                        }
+                    }
+                }
+            }
+            .ignoresSafeArea()
         }
         .task(id: canonicalURLKey(seriesURL)) {
             await loadDetail()
@@ -81,6 +100,7 @@ struct AnimeDetailView: View {
             VStack(alignment: .leading, spacing: 18) {
                 Text(detail.title)
                     .font(.largeTitle.weight(.bold))
+                    .fixedSize(horizontal: false, vertical: true)
 
                 HStack(spacing: 14) {
                     if !detail.status.isEmpty { metaChip(detail.status) }
@@ -96,10 +116,22 @@ struct AnimeDetailView: View {
                         .foregroundStyle(Color.accentColor)
                 }
 
-                Text(detail.synopsis)
-                    .font(.body)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(6)
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(detail.synopsis)
+                        .font(.body)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(showFullSynopsis ? nil : 7)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    if detail.synopsis.count > 260 {
+                        Button(showFullSynopsis ? "Mostrar menos" : "Leer sinopsis completa") {
+                            showFullSynopsis.toggle()
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(Color.white.opacity(0.16))
+                        .focused($focusedAction, equals: .synopsisToggle)
+                    }
+                }
 
                 HStack(spacing: 20) {
                     if let first = detail.episodes.last {
@@ -109,6 +141,7 @@ struct AnimeDetailView: View {
                             Label("Empezar Ep. \(first.number)", systemImage: "play.fill")
                         }
                         .buttonStyle(.borderedProminent)
+                        .focused($focusedAction, equals: .start)
                     }
 
                     if let latest = detail.episodes.first, detail.episodes.count > 1 {
@@ -117,7 +150,9 @@ struct AnimeDetailView: View {
                         } label: {
                             Label("Último Ep. \(latest.number)", systemImage: "bolt.fill")
                         }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(.borderedProminent)
+                        .tint(Color.white.opacity(0.18))
+                        .focused($focusedAction, equals: .latest)
                     }
 
                     Button {
@@ -133,7 +168,9 @@ struct AnimeDetailView: View {
                             )
                         }
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.borderedProminent)
+                    .tint(isLiked ? Color.accentColor : Color.white.opacity(0.18))
+                    .focused($focusedAction, equals: .like)
                     .disabled(isUpdatingLike)
                 }
                 .padding(.top, 8)
@@ -209,6 +246,7 @@ struct AnimeDetailView: View {
 
     private func loadDetail() async {
         isLoading = true
+        showFullSynopsis = false
         errorMessage = nil
         do {
             let fetched = try await AnimeIDService.shared.fetchAnimeDetail(url: seriesURL)
@@ -216,10 +254,12 @@ struct AnimeDetailView: View {
             if fetched.reaction.isLiked {
                 likedStore.setLiked(true, detail: fetched)
             }
+            isLoading = false
+            focusedAction = fetched.episodes.isEmpty ? .like : .start
         } catch {
             errorMessage = error.localizedDescription
+            isLoading = false
         }
-        isLoading = false
     }
 
     private func toggleLike(_ currentDetail: AnimeDetail) async {
