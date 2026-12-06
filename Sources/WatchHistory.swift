@@ -125,6 +125,7 @@ private func canonicalURLKey(from raw: String) -> String {
     if let host = components.host?.lowercased() {
         components.host = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
     }
+    components.query = nil
     components.fragment = nil
     let cleanPath = components.path.replacingOccurrences(of: "/+$", with: "", options: .regularExpression)
     components.path = cleanPath.isEmpty ? "" : cleanPath.lowercased()

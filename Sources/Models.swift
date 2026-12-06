@@ -179,3 +179,173 @@ enum AnimeDirectoryFilter: String, CaseIterable, Identifiable {
         }
     }
 }
+
+enum AnimeMediaTypeFilter: String, CaseIterable, Identifiable, Hashable {
+    case all = "Todos"
+    case tv = "TV"
+    case movie = "Película"
+    case ova = "OVA"
+    case ona = "ONA"
+    case special = "Especial"
+
+    var id: String { rawValue }
+
+    var queryValue: String {
+        switch self {
+        case .all: return ""
+        case .tv: return "TV"
+        case .movie: return "Movie"
+        case .ova: return "OVA"
+        case .ona: return "ONA"
+        case .special: return "Special"
+        }
+    }
+}
+
+enum AnimeStatusFilter: String, CaseIterable, Identifiable, Hashable {
+    case all = "Todos"
+    case ongoing = "En emisión"
+    case completed = "Finalizado"
+    case upcoming = "Próximamente"
+
+    var id: String { rawValue }
+
+    var queryValue: String {
+        switch self {
+        case .all: return ""
+        case .ongoing: return "Ongoing"
+        case .completed: return "Completed"
+        case .upcoming: return "Upcoming"
+        }
+    }
+}
+
+enum AnimeAudioFilter: String, CaseIterable, Identifiable, Hashable {
+    case all = "Todos"
+    case sub = "Subtitulado"
+    case lat = "Latino"
+    case subLat = "Sub y Latino"
+
+    var id: String { rawValue }
+
+    var queryValue: String {
+        switch self {
+        case .all: return ""
+        case .sub: return "Sub"
+        case .lat: return "Lat"
+        case .subLat: return "Sub_Lat"
+        }
+    }
+}
+
+enum AnimeOrderFilter: String, CaseIterable, Identifiable, Hashable {
+    case update = "Última actualización"
+    case latest = "Más recientes"
+    case title = "A - Z"
+
+    var id: String { rawValue }
+
+    var queryValue: String {
+        switch self {
+        case .update: return "update"
+        case .latest: return "latest"
+        case .title: return "title"
+        }
+    }
+}
+
+struct AnimeGenreOption: Identifiable, Hashable {
+    let id: String
+    let name: String
+
+    static let all = AnimeGenreOption(id: "", name: "Todos")
+
+    static let catalog: [AnimeGenreOption] = [
+        .all,
+        AnimeGenreOption(id: "316", name: "Acción"),
+        AnimeGenreOption(id: "314", name: "Aventura"),
+        AnimeGenreOption(id: "448", name: "Ciencia Ficción"),
+        AnimeGenreOption(id: "326", name: "Comedia"),
+        AnimeGenreOption(id: "641", name: "Demonios"),
+        AnimeGenreOption(id: "617", name: "Deportes"),
+        AnimeGenreOption(id: "621", name: "Drama"),
+        AnimeGenreOption(id: "647", name: "Ecchi"),
+        AnimeGenreOption(id: "450", name: "Escolar"),
+        AnimeGenreOption(id: "315", name: "Fantasía"),
+        AnimeGenreOption(id: "1730", name: "Gore"),
+        AnimeGenreOption(id: "738", name: "Harem"),
+        AnimeGenreOption(id: "622", name: "Histórico"),
+        AnimeGenreOption(id: "3787", name: "Horror"),
+        AnimeGenreOption(id: "466", name: "Isekai"),
+        AnimeGenreOption(id: "627", name: "Magia"),
+        AnimeGenreOption(id: "608", name: "Mecha"),
+        AnimeGenreOption(id: "439", name: "Misterio"),
+        AnimeGenreOption(id: "715", name: "Música"),
+        AnimeGenreOption(id: "613", name: "Psicológico"),
+        AnimeGenreOption(id: "673", name: "Recuentos de la vida"),
+        AnimeGenreOption(id: "446", name: "Romance"),
+        AnimeGenreOption(id: "447", name: "Seinen"),
+        AnimeGenreOption(id: "449", name: "Shoujo"),
+        AnimeGenreOption(id: "325", name: "Shounen"),
+        AnimeGenreOption(id: "642", name: "Sobrenatural"),
+        AnimeGenreOption(id: "614", name: "Suspenso"),
+        AnimeGenreOption(id: "661", name: "Terror"),
+        AnimeGenreOption(id: "3578", name: "Thriller"),
+        AnimeGenreOption(id: "676", name: "Vampiros")
+    ]
+}
+
+struct AnimeDirectoryQuery: Hashable {
+    var type: AnimeMediaTypeFilter = .all
+    var status: AnimeStatusFilter = .all
+    var audio: AnimeAudioFilter = .all
+    var genreID: String = ""
+    var order: AnimeOrderFilter = .update
+
+    var selectedGenre: AnimeGenreOption {
+        AnimeGenreOption.catalog.first { $0.id == genreID } ?? .all
+    }
+
+    var isDefault: Bool {
+        type == .all && status == .all && audio == .all && genreID.isEmpty && order == .update
+    }
+
+    var activeFilterCount: Int {
+        var count = 0
+        if type != .all { count += 1 }
+        if status != .all { count += 1 }
+        if audio != .all { count += 1 }
+        if !genreID.isEmpty { count += 1 }
+        if order != .update { count += 1 }
+        return count
+    }
+
+    init(
+        type: AnimeMediaTypeFilter = .all,
+        status: AnimeStatusFilter = .all,
+        audio: AnimeAudioFilter = .all,
+        genreID: String = "",
+        order: AnimeOrderFilter = .update
+    ) {
+        self.type = type
+        self.status = status
+        self.audio = audio
+        self.genreID = genreID
+        self.order = order
+    }
+
+    init(preset: AnimeDirectoryFilter) {
+        switch preset {
+        case .recent, .schedule:
+            self.init()
+        case .sub:
+            self.init(audio: .sub)
+        case .latino:
+            self.init(audio: .lat)
+        case .movies:
+            self.init(type: .movie)
+        case .ongoing:
+            self.init(status: .ongoing)
+        }
+    }
+}

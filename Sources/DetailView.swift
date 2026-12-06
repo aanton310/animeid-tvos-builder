@@ -52,10 +52,8 @@ struct AnimeDetailView: View {
                 }
             }
         }
-        .task {
-            if detail == nil {
-                await loadDetail()
-            }
+        .task(id: canonicalURLKey(seriesURL)) {
+            await loadDetail()
         }
     }
 

@@ -37,6 +37,21 @@ final class AnimeIDService {
     private let baseURL = URL(string: "https://animeid.online")!
     private let userAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15"
     private let session: URLSession
+    private let cacheLock = NSLock()
+    private var _cachedHomeFeed: HomeFeed?
+
+    private var cachedHomeFeed: HomeFeed? {
+        get {
+            cacheLock.lock()
+            defer { cacheLock.unlock() }
+            return _cachedHomeFeed
+        }
+        set {
+            cacheLock.lock()
+            defer { cacheLock.unlock() }
+            _cachedHomeFeed = newValue
+        }
+    }
 
     private init() {
         let config = URLSessionConfiguration.default
@@ -219,28 +234,197 @@ final class AnimeIDService {
         let heroes = parseHeroBanners(from: html)
         let latest = parseEpisodeCards(from: html)
         let ranking = parseRankingCards(from: html)
-        return HomeFeed(heroes: heroes, latestEpisodes: latest, ranking: ranking)
+        let feed = HomeFeed(heroes: heroes, latestEpisodes: latest, ranking: ranking)
+        cachedHomeFeed = feed
+        return feed
     }
 
     func fetchDirectory(filter: AnimeDirectoryFilter, page: Int = 1) async throws -> [AnimeCard] {
-        var components = URLComponents(string: "https://animeid.online\(filter.path)")!
-        var items = components.queryItems ?? []
-        items.removeAll { $0.name == "page" }
-        items.append(URLQueryItem(name: "page", value: String(page)))
-        components.queryItems = items
-        guard let url = components.url else { throw AnimeIDError.invalidURL }
-        let html = try await fetchHTML(url: url)
-        return parseCatalogCards(from: html)
+        try await fetchDirectory(query: AnimeDirectoryQuery(preset: filter), page: page)
     }
 
-    func search(query: String) async throws -> [AnimeCard] {
-        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return [] }
-        var components = URLComponents(string: "https://animeid.online/")!
-        components.queryItems = [URLQueryItem(name: "s", value: trimmed)]
+    func fetchDirectory(query: AnimeDirectoryQuery, page: Int = 1) async throws -> [AnimeCard] {
+        var components = URLComponents(string: "https://animeid.online/anime")!
+        var items: [URLQueryItem] = []
+        if !query.type.queryValue.isEmpty {
+            items.append(URLQueryItem(name: "type", value: query.type.queryValue))
+        }
+        if !query.status.queryValue.isEmpty {
+            items.append(URLQueryItem(name: "status", value: query.status.queryValue))
+        }
+        if !query.audio.queryValue.isEmpty {
+            items.append(URLQueryItem(name: "sub", value: query.audio.queryValue))
+        }
+        if !query.genreID.isEmpty {
+            items.append(URLQueryItem(name: "genre", value: query.genreID))
+        }
+        items.append(URLQueryItem(name: "order", value: query.order.queryValue))
+        items.append(URLQueryItem(name: "page", value: String(max(1, page))))
+        components.queryItems = items
+
         guard let url = components.url else { throw AnimeIDError.invalidURL }
         let html = try await fetchHTML(url: url)
-        return parseCatalogCards(from: html)
+        return deduplicateCards(parseCatalogCards(from: html))
+    }
+
+    static func normalizeSearchQuery(_ raw: String) -> String {
+        raw.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    func search(query: String, page: Int = 1) async throws -> [AnimeCard] {
+        let normalized = Self.normalizeSearchQuery(query)
+        guard !normalized.isEmpty else { return [] }
+
+        let primary = try await fetchSearchResults(term: normalized, page: page)
+        if !primary.isEmpty || page > 1 {
+            return rankSearchResults(primary, for: normalized)
+        }
+
+        for candidate in buildFallbackSearchQueries(for: normalized) {
+            try Task.checkCancellation()
+            let fallbackCards = try await fetchSearchResults(term: candidate, page: 1)
+            if !fallbackCards.isEmpty {
+                return rankSearchResults(fallbackCards, for: normalized)
+            }
+        }
+
+        let localMatches = try await findMatchingHomeCards(for: normalized)
+        return rankSearchResults(localMatches, for: normalized)
+    }
+
+    private func fetchSearchResults(term: String, page: Int) async throws -> [AnimeCard] {
+        let baseString = page > 1 ? "https://animeid.online/page/\(page)/" : "https://animeid.online/"
+        var components = URLComponents(string: baseString)!
+        components.queryItems = [URLQueryItem(name: "s", value: term)]
+        guard let url = components.url else { throw AnimeIDError.invalidURL }
+        let html = try await fetchHTML(url: url)
+        return deduplicateCards(parseCatalogCards(from: html))
+    }
+
+    private func buildFallbackSearchQueries(for normalized: String) -> [String] {
+        var candidates: [String] = []
+        var seen = Set<String>([normalized.lowercased()])
+
+        func appendCandidate(_ raw: String) {
+            let clean = Self.normalizeSearchQuery(raw)
+            let key = clean.lowercased()
+            guard !clean.isEmpty, clean.count >= 2, !seen.contains(key) else { return }
+            seen.insert(key)
+            candidates.append(clean)
+        }
+
+        let folded = Self.foldForComparison(normalized)
+        let withoutPunctuation = normalized.replacingOccurrences(
+            of: "[:\\-—–/()\\[\\]¡!¿?'\".,·]+",
+            with: " ",
+            options: .regularExpression
+        )
+        appendCandidate(withoutPunctuation)
+        appendCandidate(folded)
+
+        let strippedSeason = withoutPunctuation.replacingOccurrences(
+            of: "\\b(temporada|season|parte|part|sub espanol|sub español|audio latino|latino|s)\\s*\\d*\\b",
+            with: " ",
+            options: [.regularExpression, .caseInsensitive]
+        )
+        appendCandidate(strippedSeason)
+
+        if let colonPrefix = normalized.components(separatedBy: ":").first {
+            appendCandidate(colonPrefix)
+        }
+
+        let tokens = folded.split(separator: " ").map(String.init)
+        if tokens.count >= 3 {
+            appendCandidate(tokens.prefix(2).joined(separator: " "))
+        }
+        if tokens.count >= 2 {
+            appendCandidate(tokens[0])
+        }
+        return candidates
+    }
+
+    private func findMatchingHomeCards(for normalizedQuery: String) async throws -> [AnimeCard] {
+        let feed: HomeFeed
+        if let cached = cachedHomeFeed {
+            feed = cached
+        } else {
+            feed = try await fetchHome()
+        }
+
+        let foldedQuery = Self.foldForComparison(normalizedQuery)
+        let tokens = foldedQuery.split(separator: " ").map(String.init).filter { $0.count >= 2 }
+        guard !tokens.isEmpty else { return [] }
+
+        var pool: [AnimeCard] = []
+        for hero in feed.heroes {
+            pool.append(AnimeCard(
+                id: "hero-\(hero.seriesURL.absoluteString)",
+                title: hero.title,
+                seriesTitle: hero.title,
+                episodeLabel: "",
+                imageURL: hero.imageURL,
+                url: hero.seriesURL,
+                badge: hero.badge,
+                audioBadge: hero.audioBadge,
+                timeAgo: "",
+                isEpisode: false
+            ))
+        }
+        pool.append(contentsOf: feed.ranking)
+        pool.append(contentsOf: feed.latestEpisodes)
+
+        let matched = pool.filter { card in
+            let titleFolded = Self.foldForComparison(card.title)
+            let seriesFolded = Self.foldForComparison(card.seriesTitle)
+            if titleFolded.contains(foldedQuery) || seriesFolded.contains(foldedQuery) {
+                return true
+            }
+            return tokens.allSatisfy { titleFolded.contains($0) || seriesFolded.contains($0) }
+        }
+        return deduplicateCards(matched)
+    }
+
+    private func deduplicateCards(_ cards: [AnimeCard]) -> [AnimeCard] {
+        var seen = Set<String>()
+        var result: [AnimeCard] = []
+        for card in cards {
+            let key = canonicalURLKey(card.url)
+            guard seen.insert(key).inserted else { continue }
+            result.append(card)
+        }
+        return result
+    }
+
+    private func rankSearchResults(_ cards: [AnimeCard], for normalizedQuery: String) -> [AnimeCard] {
+        let target = Self.foldForComparison(normalizedQuery)
+        guard !target.isEmpty else { return cards }
+        let tokens = target.split(separator: " ").map(String.init)
+
+        return cards.enumerated().sorted { lhs, rhs in
+            let leftScore = Self.relevanceScore(card: lhs.element, target: target, tokens: tokens)
+            let rightScore = Self.relevanceScore(card: rhs.element, target: target, tokens: tokens)
+            if leftScore != rightScore {
+                return leftScore > rightScore
+            }
+            return lhs.offset < rhs.offset
+        }.map(\.element)
+    }
+
+    private static func relevanceScore(card: AnimeCard, target: String, tokens: [String]) -> Int {
+        let candidate = foldForComparison(card.seriesTitle.isEmpty ? card.title : card.seriesTitle)
+        if candidate == target { return 400 }
+        if candidate.hasPrefix(target) { return 300 }
+        if candidate.contains(target) { return 200 }
+        let tokenMatches = tokens.filter { candidate.contains($0) }.count
+        return tokenMatches * 25
+    }
+
+    private static func foldForComparison(_ raw: String) -> String {
+        raw.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "es_ES"))
+            .replacingOccurrences(of: "[:\\-—–/()\\[\\]¡!¿?'\".,·]+", with: " ", options: .regularExpression)
+            .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     func fetchSchedule() async throws -> [ScheduleDay] {
