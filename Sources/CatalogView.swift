@@ -194,7 +194,8 @@ struct CatalogView: View {
                         } label: {
                             Label("Reiniciar filtros (\(query.activeFilterCount))", systemImage: "arrow.counterclockwise")
                         }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(.borderedProminent)
+                        .tint(Color.white.opacity(0.18))
                         .accessibilityIdentifier("catalog_reset_filters")
                     }
                 }
@@ -790,6 +791,7 @@ struct SearchView: View {
                 Label("Buscar", systemImage: "magnifyingglass")
             }
             .buttonStyle(.borderedProminent)
+            .tint(normalizedQuery.isEmpty ? Color.white.opacity(0.16) : Color.accentColor)
             .disabled(normalizedQuery.isEmpty)
             .accessibilityIdentifier("search_submit_button")
 
@@ -799,7 +801,8 @@ struct SearchView: View {
                 } label: {
                     Label("Limpiar", systemImage: "xmark.circle.fill")
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(.borderedProminent)
+                .tint(Color.white.opacity(0.18))
                 .accessibilityIdentifier("search_clear_button")
             }
         }
@@ -844,7 +847,8 @@ struct SearchView: View {
                                 } label: {
                                     Label(term, systemImage: "clock.arrow.circlepath")
                                 }
-                                .buttonStyle(.bordered)
+                                .buttonStyle(.borderedProminent)
+                                .tint(Color.white.opacity(0.18))
                             }
                         }
                         .padding(.horizontal, 60)
