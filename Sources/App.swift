@@ -37,73 +37,80 @@ struct RootTVView: View {
     @ObservedObject private var authStore = AuthSessionStore.shared
 
     @State private var selectedTab: AnimeIDRootTab = .inicio
-    @State private var navigationPath: [SeriesRoute] = []
+    @State private var tabPaths: [AnimeIDRootTab: [SeriesRoute]] = [:]
     @State private var episodeSheetTarget: EpisodeSheetTarget?
     @State private var activeStream: ResolvedStream?
     @State private var isQuickResolving = false
     @State private var quickResolveError: String?
 
     var body: some View {
-        NavigationStack(path: $navigationPath) {
-            TabView(selection: $selectedTab) {
+        TabView(selection: $selectedTab) {
+            tabStack(for: .inicio) {
                 HomeView(
                     onSelectSeries: openSeries,
                     onPlayEpisode: playEpisodeDirectlyOrChoose
                 )
-                .tag(AnimeIDRootTab.inicio)
-                .tabItem {
-                    Label("Inicio", systemImage: "house.fill")
-                }
+            }
+            .tag(AnimeIDRootTab.inicio)
+            .tabItem {
+                Label("Inicio", systemImage: "house.fill")
+            }
 
+            tabStack(for: .directorio) {
                 CatalogView(
                     fixedFilter: nil,
                     onSelectSeries: openSeries,
                     onPlayEpisode: playEpisodeDirectlyOrChoose
                 )
-                .tag(AnimeIDRootTab.directorio)
-                .tabItem {
-                    Label("Directorio", systemImage: "square.grid.2x2.fill")
-                }
+            }
+            .tag(AnimeIDRootTab.directorio)
+            .tabItem {
+                Label("Directorio", systemImage: "square.grid.2x2.fill")
+            }
 
+            tabStack(for: .meGusta) {
                 LikedAnimesView(
                     onSelectSeries: openSeries,
                     onBrowseDirectory: { selectedTab = .directorio }
                 )
-                .tag(AnimeIDRootTab.meGusta)
-                .tabItem {
-                    Label("Me gusta", systemImage: "heart.fill")
-                }
+            }
+            .tag(AnimeIDRootTab.meGusta)
+            .tabItem {
+                Label("Me gusta", systemImage: "heart.fill")
+            }
 
+            tabStack(for: .historial) {
                 HistoryView(
                     onSelectSeries: openSeries,
                     onPlayEpisode: playEpisodeDirectlyOrChoose,
                     onBrowseDirectory: { selectedTab = .directorio }
                 )
-                .tag(AnimeIDRootTab.historial)
-                .tabItem {
-                    Label("Historial", systemImage: "clock.arrow.circlepath")
-                }
+            }
+            .tag(AnimeIDRootTab.historial)
+            .tabItem {
+                Label("Historial", systemImage: "clock.arrow.circlepath")
+            }
 
+            tabStack(for: .buscar) {
                 SearchView(
                     onSelectSeries: openSeries,
                     onPlayEpisode: playEpisodeDirectlyOrChoose
                 )
-                .tag(AnimeIDRootTab.buscar)
-                .tabItem {
-                    Label("Buscar", systemImage: "magnifyingglass")
-                }
-
-                AccountView()
-                    .tag(AnimeIDRootTab.cuenta)
-                    .tabItem {
-                        Label(
-                            "Cuenta",
-                            systemImage: authStore.isLoggedIn ? "person.crop.circle.fill" : "person.crop.circle"
-                        )
-                    }
             }
-            .navigationDestination(for: SeriesRoute.self) { route in
-                AnimeDetailView(seriesURL: route.url, onPlayEpisode: playEpisodeDirectlyOrChoose)
+            .tag(AnimeIDRootTab.buscar)
+            .tabItem {
+                Label("Buscar", systemImage: "magnifyingglass")
+            }
+
+            tabStack(for: .cuenta) {
+                AccountView()
+            }
+            .tag(AnimeIDRootTab.cuenta)
+            .tabItem {
+                Label(
+                    "Cuenta",
+                    systemImage: authStore.isLoggedIn ? "person.crop.circle.fill" : "person.crop.circle"
+                )
             }
         }
         .overlay {
@@ -138,10 +145,29 @@ struct RootTVView: View {
         }
     }
 
+    private func pathBinding(for tab: AnimeIDRootTab) -> Binding<[SeriesRoute]> {
+        Binding(
+            get: { tabPaths[tab] ?? [] },
+            set: { tabPaths[tab] = $0 }
+        )
+    }
+
+    @ViewBuilder
+    private func tabStack<Content: View>(for tab: AnimeIDRootTab, @ViewBuilder content: () -> Content) -> some View {
+        NavigationStack(path: pathBinding(for: tab)) {
+            content()
+                .navigationDestination(for: SeriesRoute.self) { route in
+                    AnimeDetailView(seriesURL: route.url, onPlayEpisode: playEpisodeDirectlyOrChoose)
+                }
+        }
+    }
+
     private func openSeries(_ url: URL) {
         let route = SeriesRoute(url: url)
-        guard navigationPath.last?.id != route.id else { return }
-        navigationPath.append(route)
+        var path = tabPaths[selectedTab] ?? []
+        guard path.last?.id != route.id else { return }
+        path.append(route)
+        tabPaths[selectedTab] = path
     }
 
     private func playEpisodeDirectlyOrChoose(_ episodeURL: URL) {

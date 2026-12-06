@@ -641,7 +641,6 @@ struct SearchView: View {
     @State private var lastSearchedQuery = ""
     @State private var errorMessage: String?
     @State private var activeSearchTask: Task<Void, Never>?
-    @FocusState private var isFieldFocused: Bool
 
     private let columns = [
         GridItem(.adaptive(minimum: 250, maximum: 290), spacing: 36)
@@ -669,8 +668,6 @@ struct SearchView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 28) {
-                searchHeaderBar
-
                 if !results.isEmpty {
                     resultFilterBar
                 }
@@ -759,6 +756,10 @@ struct SearchView: View {
             }
             .padding(.bottom, 60)
         }
+        .searchable(text: $query, prompt: "Buscar anime en AnimeID")
+        .onSubmit(of: .search) {
+            triggerSearch(immediate: true)
+        }
         .task {
             if quickSuggestions.isEmpty {
                 await loadQuickSuggestions()
@@ -767,48 +768,6 @@ struct SearchView: View {
         .onChange(of: query) { _, newValue in
             handleQueryEdited(newValue)
         }
-    }
-
-    private var searchHeaderBar: some View {
-        HStack(spacing: 18) {
-            HStack(spacing: 14) {
-                Image(systemName: "magnifyingglass")
-                    .foregroundStyle(.secondary)
-                TextField("Escribe el nombre del anime…", text: $query)
-                    .focused($isFieldFocused)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled(true)
-                    .submitLabel(.search)
-                    .onSubmit {
-                        triggerSearch(immediate: true)
-                    }
-                    .accessibilityIdentifier("search_text_field")
-            }
-
-            Button {
-                triggerSearch(immediate: true)
-            } label: {
-                Label("Buscar", systemImage: "magnifyingglass")
-            }
-            .buttonStyle(.borderedProminent)
-            .tint(normalizedQuery.isEmpty ? Color.white.opacity(0.16) : Color.accentColor)
-            .disabled(normalizedQuery.isEmpty)
-            .accessibilityIdentifier("search_submit_button")
-
-            if !query.isEmpty {
-                Button {
-                    clearSearch()
-                } label: {
-                    Label("Limpiar", systemImage: "xmark.circle.fill")
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(Color.white.opacity(0.18))
-                .accessibilityIdentifier("search_clear_button")
-            }
-        }
-        .padding(.horizontal, 60)
-        .padding(.top, 16)
-        .focusSection()
     }
 
     private var resultFilterBar: some View {
@@ -937,7 +896,6 @@ struct SearchView: View {
         lastSearchedQuery = ""
         errorMessage = nil
         isSearching = false
-        isFieldFocused = true
     }
 
     private func performSearch(term: String) async {
