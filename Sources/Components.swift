@@ -35,16 +35,16 @@ struct AnimePosterCard: View {
                     endPoint: .bottom
                 )
 
-                HStack {
+                HStack(spacing: 6) {
                     if !card.badge.isEmpty {
                         badgePill(card.badge, color: Color.accentColor)
                     }
-                    Spacer()
+                    Spacer(minLength: 6)
                     if !card.audioBadge.isEmpty {
                         badgePill(card.audioBadge, color: card.audioBadge.contains("LAT") ? .orange : .black.opacity(0.75))
                     }
                 }
-                .padding(12)
+                .padding(10)
 
                 VStack {
                     Spacer()
@@ -88,8 +88,10 @@ struct AnimePosterCard: View {
     private func badgePill(_ text: String, color: Color) -> some View {
         Text(text)
             .font(.caption2.weight(.bold))
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
             .foregroundStyle(.white)
-            .padding(.horizontal, 10)
+            .padding(.horizontal, 9)
             .padding(.vertical, 4)
             .background(color, in: Capsule())
     }

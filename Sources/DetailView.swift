@@ -133,7 +133,6 @@ struct AnimeDetailView: View {
                         }
                     }
                     .buttonStyle(.bordered)
-                    .tint(isLiked ? .pink : .white)
                     .disabled(isUpdatingLike)
                 }
                 .padding(.top, 8)
@@ -187,7 +186,7 @@ struct AnimeDetailView: View {
 
                             Image(systemName: watched ? "checkmark.circle.fill" : "play.circle.fill")
                                 .font(.title2)
-                                .foregroundStyle(watched ? .green : .white)
+                                .foregroundStyle(watched ? .green : .primary)
                         }
                         .padding(.horizontal, 28)
                         .padding(.vertical, 18)

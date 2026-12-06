@@ -1,5 +1,14 @@
 import SwiftUI
 
+enum AnimeIDRootTab: Hashable {
+    case inicio
+    case directorio
+    case meGusta
+    case historial
+    case buscar
+    case cuenta
+}
+
 struct EpisodeSheetTarget: Identifiable {
     let id = UUID()
     let url: URL
@@ -10,7 +19,7 @@ struct SeriesRoute: Identifiable, Hashable {
     let url: URL
 
     init(url: URL) {
-        self.id = url.absoluteString
+        self.id = canonicalURLKey(url)
         self.url = url
     }
 }
@@ -27,6 +36,7 @@ struct AnimeIDTVApp: App {
 struct RootTVView: View {
     @ObservedObject private var authStore = AuthSessionStore.shared
 
+    @State private var selectedTab: AnimeIDRootTab = .inicio
     @State private var navigationPath: [SeriesRoute] = []
     @State private var episodeSheetTarget: EpisodeSheetTarget?
     @State private var activeStream: ResolvedStream?
@@ -35,11 +45,12 @@ struct RootTVView: View {
 
     var body: some View {
         NavigationStack(path: $navigationPath) {
-            TabView {
+            TabView(selection: $selectedTab) {
                 HomeView(
                     onSelectSeries: openSeries,
                     onPlayEpisode: playEpisodeDirectlyOrChoose
                 )
+                .tag(AnimeIDRootTab.inicio)
                 .tabItem {
                     Label("Inicio", systemImage: "house.fill")
                 }
@@ -49,19 +60,26 @@ struct RootTVView: View {
                     onSelectSeries: openSeries,
                     onPlayEpisode: playEpisodeDirectlyOrChoose
                 )
+                .tag(AnimeIDRootTab.directorio)
                 .tabItem {
                     Label("Directorio", systemImage: "square.grid.2x2.fill")
                 }
 
-                LikedAnimesView(onSelectSeries: openSeries)
-                    .tabItem {
-                        Label("Me gusta", systemImage: "heart.fill")
-                    }
+                LikedAnimesView(
+                    onSelectSeries: openSeries,
+                    onBrowseDirectory: { selectedTab = .directorio }
+                )
+                .tag(AnimeIDRootTab.meGusta)
+                .tabItem {
+                    Label("Me gusta", systemImage: "heart.fill")
+                }
 
                 HistoryView(
                     onSelectSeries: openSeries,
-                    onPlayEpisode: playEpisodeDirectlyOrChoose
+                    onPlayEpisode: playEpisodeDirectlyOrChoose,
+                    onBrowseDirectory: { selectedTab = .directorio }
                 )
+                .tag(AnimeIDRootTab.historial)
                 .tabItem {
                     Label("Historial", systemImage: "clock.arrow.circlepath")
                 }
@@ -70,14 +88,16 @@ struct RootTVView: View {
                     onSelectSeries: openSeries,
                     onPlayEpisode: playEpisodeDirectlyOrChoose
                 )
+                .tag(AnimeIDRootTab.buscar)
                 .tabItem {
                     Label("Buscar", systemImage: "magnifyingglass")
                 }
 
                 AccountView()
+                    .tag(AnimeIDRootTab.cuenta)
                     .tabItem {
                         Label(
-                            authStore.isLoggedIn ? "Cuenta" : "Iniciar sesión",
+                            "Cuenta",
                             systemImage: authStore.isLoggedIn ? "person.crop.circle.fill" : "person.crop.circle"
                         )
                     }
@@ -119,10 +139,13 @@ struct RootTVView: View {
     }
 
     private func openSeries(_ url: URL) {
-        navigationPath.append(SeriesRoute(url: url))
+        let route = SeriesRoute(url: url)
+        guard navigationPath.last?.id != route.id else { return }
+        navigationPath.append(route)
     }
 
     private func playEpisodeDirectlyOrChoose(_ episodeURL: URL) {
+        guard !isQuickResolving else { return }
         isQuickResolving = true
         Task {
             do {

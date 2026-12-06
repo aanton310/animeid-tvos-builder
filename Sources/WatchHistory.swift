@@ -13,11 +13,33 @@ final class WatchHistoryStore: ObservableObject {
 
     private init() {
         if let saved = UserDefaults.standard.stringArray(forKey: watchedKey) {
-            watchedEpisodeURLs = Set(saved)
+            let normalized = Set(saved.map { canonicalURLKey(from: $0) })
+            watchedEpisodeURLs = normalized
+            if normalized.count != saved.count || Set(saved) != normalized {
+                UserDefaults.standard.set(Array(normalized), forKey: watchedKey)
+            }
         }
         if let data = UserDefaults.standard.data(forKey: entriesKey),
            let decoded = try? JSONDecoder().decode([WatchHistoryEntry].self, from: data) {
-            entries = decoded
+            let deduped = Self.deduplicatedEntries(decoded)
+            entries = deduped
+            if deduped.count != decoded.count {
+                saveEntries()
+            }
+        }
+    }
+
+    func reloadFromStorage() {
+        if let saved = UserDefaults.standard.stringArray(forKey: watchedKey) {
+            watchedEpisodeURLs = Set(saved.map { canonicalURLKey(from: $0) })
+        } else {
+            watchedEpisodeURLs = []
+        }
+        if let data = UserDefaults.standard.data(forKey: entriesKey),
+           let decoded = try? JSONDecoder().decode([WatchHistoryEntry].self, from: data) {
+            entries = Self.deduplicatedEntries(decoded)
+        } else {
+            entries = []
         }
     }
 
@@ -67,8 +89,46 @@ final class WatchHistoryStore: ObservableObject {
     }
 
     private func normalize(_ url: URL) -> String {
-        url.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        canonicalURLKey(url)
     }
+
+    private static func deduplicatedEntries(_ list: [WatchHistoryEntry]) -> [WatchHistoryEntry] {
+        var seen = Set<String>()
+        var result: [WatchHistoryEntry] = []
+        for entry in list {
+            let key = canonicalURLKey(entry.episodeURL)
+            guard !seen.contains(key) else { continue }
+            seen.insert(key)
+            result.append(WatchHistoryEntry(
+                id: key,
+                episodeTitle: entry.episodeTitle,
+                seriesTitle: entry.seriesTitle,
+                episodeURL: entry.episodeURL,
+                seriesURL: entry.seriesURL,
+                imageURL: entry.imageURL,
+                watchedAt: entry.watchedAt
+            ))
+        }
+        return result
+    }
+}
+
+func canonicalURLKey(_ url: URL) -> String {
+    canonicalURLKey(from: url.absoluteString)
+}
+
+private func canonicalURLKey(from raw: String) -> String {
+    guard var components = URLComponents(string: raw.trimmingCharacters(in: .whitespacesAndNewlines)) else {
+        return raw.trimmingCharacters(in: CharacterSet(charactersIn: "/")).lowercased()
+    }
+    components.scheme = "https"
+    if let host = components.host?.lowercased() {
+        components.host = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+    }
+    components.fragment = nil
+    let cleanPath = components.path.replacingOccurrences(of: "/+$", with: "", options: .regularExpression)
+    components.path = cleanPath.isEmpty ? "" : cleanPath.lowercased()
+    return (components.string ?? raw).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
 }
 
 @MainActor
@@ -82,7 +142,20 @@ final class LikedAnimesStore: ObservableObject {
     private init() {
         if let data = UserDefaults.standard.data(forKey: storageKey),
            let decoded = try? JSONDecoder().decode([LikedAnimeItem].self, from: data) {
-            items = decoded
+            let deduped = Self.deduplicatedItems(decoded)
+            items = deduped
+            if deduped.count != decoded.count {
+                save()
+            }
+        }
+    }
+
+    func reloadFromStorage() {
+        if let data = UserDefaults.standard.data(forKey: storageKey),
+           let decoded = try? JSONDecoder().decode([LikedAnimeItem].self, from: data) {
+            items = Self.deduplicatedItems(decoded)
+        } else {
+            items = []
         }
     }
 
@@ -123,10 +196,27 @@ final class LikedAnimesStore: ObservableObject {
 
     func mergeFromServer(_ cards: [AnimeCard]) {
         guard !cards.isEmpty else { return }
+        var seenIncoming = Set<String>()
         var changed = false
         for card in cards.reversed() {
             let key = normalize(card.url)
-            if !items.contains(where: { $0.id == key }) {
+            guard !seenIncoming.contains(key) else { continue }
+            seenIncoming.insert(key)
+
+            if let existingIndex = items.firstIndex(where: { $0.id == key }) {
+                let existing = items[existingIndex]
+                if existing.imageURL == nil && card.imageURL != nil {
+                    items[existingIndex] = LikedAnimeItem(
+                        id: key,
+                        title: card.title.isEmpty ? existing.title : card.title,
+                        seriesURL: existing.seriesURL,
+                        imageURL: card.imageURL,
+                        type: existing.type,
+                        addedAt: existing.addedAt
+                    )
+                    changed = true
+                }
+            } else {
                 items.insert(
                     LikedAnimeItem(
                         id: key,
@@ -141,6 +231,7 @@ final class LikedAnimesStore: ObservableObject {
                 changed = true
             }
         }
+        items = Self.deduplicatedItems(items)
         if changed { save() }
     }
 
@@ -151,7 +242,26 @@ final class LikedAnimesStore: ObservableObject {
     }
 
     private func normalize(_ url: URL) -> String {
-        url.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        canonicalURLKey(url)
+    }
+
+    private static func deduplicatedItems(_ list: [LikedAnimeItem]) -> [LikedAnimeItem] {
+        var seen = Set<String>()
+        var result: [LikedAnimeItem] = []
+        for item in list {
+            let key = canonicalURLKey(item.seriesURL)
+            guard !seen.contains(key) else { continue }
+            seen.insert(key)
+            result.append(LikedAnimeItem(
+                id: key,
+                title: item.title,
+                seriesURL: item.seriesURL,
+                imageURL: item.imageURL,
+                type: item.type,
+                addedAt: item.addedAt
+            ))
+        }
+        return result
     }
 }
 

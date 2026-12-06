@@ -422,22 +422,47 @@ final class AnimeIDService {
         }
 
         if let dlSection = firstMatch(#"<section[^>]*episode-downloads[^>]*>(.*?)</section>"#, in: html) {
-            for link in allMatches(#"<a[^>]*href="([^"]+)"[^>]*>(.*?)</a>"#, in: dlSection) where link.count >= 3 {
-                guard let dlURL = resolveURL(decodeEntities(link[1])) else { continue }
-                let key = dlURL.absoluteString
-                guard !seenURLs.contains(key) else { continue }
-                let provider = detectProvider(from: dlURL)
-                guard provider.isNativelyPlayable else { continue }
-                seenURLs.insert(key)
+            let rowChunks = dlSection.components(separatedBy: #"class="episode-download-row""#)
+            if rowChunks.count > 1 {
+                for row in rowChunks.dropFirst() {
+                    let quality = firstMatch(#"class="download-quality"[^>]*>(.*?)</span>"#, in: row).map(cleanHTMLText) ?? ""
+                    for link in allMatches(#"<a[^>]*href="([^"]+)"[^>]*>(.*?)</a>"#, in: row) where link.count >= 3 {
+                        guard let dlURL = resolveURL(decodeEntities(link[1])) else { continue }
+                        let key = dlURL.absoluteString
+                        guard !seenURLs.contains(key) else { continue }
+                        let provider = detectProvider(from: dlURL)
+                        guard provider.isNativelyPlayable else { continue }
+                        seenURLs.insert(key)
 
-                let hostLabel = cleanHTMLText(link[2]).capitalized
-                mirrors.append(VideoMirror(
-                    id: key,
-                    label: "Directo \(hostLabel)",
-                    language: "MP4",
-                    provider: provider,
-                    url: dlURL
-                ))
+                        let hostLabel = cleanHTMLText(link[2]).capitalized
+                        let suffix = quality.isEmpty ? "" : " · \(quality)"
+                        mirrors.append(VideoMirror(
+                            id: key,
+                            label: "Directo \(hostLabel)\(suffix)",
+                            language: quality.isEmpty ? "MP4" : "MP4 · \(quality)",
+                            provider: provider,
+                            url: dlURL
+                        ))
+                    }
+                }
+            } else {
+                for link in allMatches(#"<a[^>]*href="([^"]+)"[^>]*>(.*?)</a>"#, in: dlSection) where link.count >= 3 {
+                    guard let dlURL = resolveURL(decodeEntities(link[1])) else { continue }
+                    let key = dlURL.absoluteString
+                    guard !seenURLs.contains(key) else { continue }
+                    let provider = detectProvider(from: dlURL)
+                    guard provider.isNativelyPlayable else { continue }
+                    seenURLs.insert(key)
+
+                    let hostLabel = cleanHTMLText(link[2]).capitalized
+                    mirrors.append(VideoMirror(
+                        id: key,
+                        label: "Directo \(hostLabel)",
+                        language: "MP4",
+                        provider: provider,
+                        url: dlURL
+                    ))
+                }
             }
         }
 

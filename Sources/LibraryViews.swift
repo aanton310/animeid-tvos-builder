@@ -2,6 +2,7 @@ import SwiftUI
 
 struct LikedAnimesView: View {
     let onSelectSeries: (URL) -> Void
+    var onBrowseDirectory: (() -> Void)? = nil
 
     @ObservedObject private var likedStore = LikedAnimesStore.shared
     @ObservedObject private var authStore = AuthSessionStore.shared
@@ -42,6 +43,15 @@ struct LikedAnimesView: View {
                         Text("Abre cualquier anime y presiona el botón «Me gusta» para guardarlo aquí.")
                             .font(.callout)
                             .foregroundStyle(.secondary)
+                        if let onBrowseDirectory {
+                            Button {
+                                onBrowseDirectory()
+                            } label: {
+                                Label("Explorar directorio", systemImage: "square.grid.2x2.fill")
+                            }
+                            .buttonStyle(.bordered)
+                            .padding(.top, 8)
+                        }
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.top, 120)
@@ -79,6 +89,7 @@ struct LikedAnimesView: View {
 struct HistoryView: View {
     let onSelectSeries: (URL) -> Void
     let onPlayEpisode: (URL) -> Void
+    var onBrowseDirectory: (() -> Void)? = nil
 
     @ObservedObject private var history = WatchHistoryStore.shared
     @State private var showClearConfirm = false
@@ -100,10 +111,11 @@ struct HistoryView: View {
                     Spacer()
 
                     if !history.entries.isEmpty {
-                        Button(role: .destructive) {
+                        Button {
                             showClearConfirm = true
                         } label: {
                             Label("Limpiar historial", systemImage: "trash")
+                                .foregroundStyle(.red)
                         }
                         .buttonStyle(.bordered)
                     }
@@ -121,6 +133,15 @@ struct HistoryView: View {
                         Text("Los episodios que reproduzcas aparecerán aquí para continuar viéndolos.")
                             .font(.callout)
                             .foregroundStyle(.secondary)
+                        if let onBrowseDirectory {
+                            Button {
+                                onBrowseDirectory()
+                            } label: {
+                                Label("Explorar directorio", systemImage: "square.grid.2x2.fill")
+                            }
+                            .buttonStyle(.bordered)
+                            .padding(.top, 8)
+                        }
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.top, 120)
@@ -185,7 +206,7 @@ struct HistoryView: View {
 
                     Image(systemName: "play.circle.fill")
                         .font(.title)
-                        .foregroundStyle(.white)
+                        .foregroundStyle(Color.accentColor)
                 }
                 .padding(18)
                 .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
@@ -203,10 +224,11 @@ struct HistoryView: View {
                 .buttonStyle(.bordered)
             }
 
-            Button(role: .destructive) {
+            Button {
                 history.removeEntry(entry)
             } label: {
                 Image(systemName: "trash")
+                    .foregroundStyle(.red)
                     .padding(.vertical, 30)
                     .padding(.horizontal, 8)
             }

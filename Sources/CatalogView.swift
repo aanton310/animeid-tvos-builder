@@ -11,6 +11,7 @@ struct CatalogView: View {
     @State private var currentPage = 1
     @State private var isLoading = false
     @State private var errorMessage: String?
+    @State private var activeTask: Task<Void, Never>?
 
     private let columns = [
         GridItem(.adaptive(minimum: 250, maximum: 290), spacing: 36)
@@ -36,7 +37,7 @@ struct CatalogView: View {
                             ForEach(AnimeDirectoryFilter.allCases) { filter in
                                 Button(filter.rawValue) {
                                     selectedFilter = filter
-                                    Task { await reload(filter: filter) }
+                                    startReload(filter: filter)
                                 }
                                 .buttonStyle(.borderedProminent)
                                 .tint(selectedFilter == filter ? Color.accentColor : Color.white.opacity(0.16))
@@ -148,9 +149,16 @@ struct CatalogView: View {
             .padding(.bottom, 60)
         }
         .task {
-            if items.isEmpty {
+            if items.isEmpty && scheduleDays.isEmpty {
                 await reload(filter: selectedFilter)
             }
+        }
+    }
+
+    private func startReload(filter: AnimeDirectoryFilter) {
+        activeTask?.cancel()
+        activeTask = Task {
+            await reload(filter: filter)
         }
     }
 
@@ -162,11 +170,18 @@ struct CatalogView: View {
         scheduleDays = []
         do {
             if filter == .schedule {
-                scheduleDays = try await AnimeIDService.shared.fetchSchedule()
+                let fetched = try await AnimeIDService.shared.fetchSchedule()
+                guard !Task.isCancelled else { return }
+                scheduleDays = fetched
             } else {
-                items = try await AnimeIDService.shared.fetchDirectory(filter: filter, page: 1)
+                let fetched = try await AnimeIDService.shared.fetchDirectory(filter: filter, page: 1)
+                guard !Task.isCancelled else { return }
+                items = fetched
             }
+        } catch is CancellationError {
+            return
         } catch {
+            guard !Task.isCancelled else { return }
             errorMessage = error.localizedDescription
         }
         isLoading = false
@@ -287,6 +302,7 @@ struct SearchView: View {
     @State private var results: [AnimeCard] = []
     @State private var isSearching = false
     @State private var errorMessage: String?
+    @State private var activeSearchTask: Task<Void, Never>?
 
     private let columns = [
         GridItem(.adaptive(minimum: 250, maximum: 290), spacing: 36)
@@ -340,12 +356,22 @@ struct SearchView: View {
         }
         .searchable(text: $query, prompt: "Buscar anime en AnimeID")
         .onSubmit(of: .search) {
-            Task { await performSearch() }
+            startSearch()
         }
         .onChange(of: query) { _, newValue in
             if newValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                activeSearchTask?.cancel()
                 results = []
+                errorMessage = nil
+                isSearching = false
             }
+        }
+    }
+
+    private func startSearch() {
+        activeSearchTask?.cancel()
+        activeSearchTask = Task {
+            await performSearch()
         }
     }
 
@@ -353,8 +379,13 @@ struct SearchView: View {
         isSearching = true
         errorMessage = nil
         do {
-            results = try await AnimeIDService.shared.search(query: query)
+            let fetched = try await AnimeIDService.shared.search(query: query)
+            guard !Task.isCancelled else { return }
+            results = fetched
+        } catch is CancellationError {
+            return
         } catch {
+            guard !Task.isCancelled else { return }
             errorMessage = error.localizedDescription
         }
         isSearching = false
