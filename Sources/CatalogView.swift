@@ -467,6 +467,7 @@ struct CatalogView: View {
     private func resetFilters() {
         expandedDimension = nil
         query = AnimeDirectoryQuery()
+        focusedFilterHeader = .type
         startReload()
     }
 
