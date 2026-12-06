@@ -6,12 +6,17 @@ struct CatalogView: View {
         case schedule
     }
 
+    private enum FilterDimension: String, Hashable {
+        case type, status, audio, genre, order
+    }
+
     let fixedFilter: AnimeDirectoryFilter?
     let onSelectSeries: (URL) -> Void
     let onPlayEpisode: (URL) -> Void
 
     @State private var mode: CatalogMode
     @State private var query: AnimeDirectoryQuery
+    @State private var expandedDimension: FilterDimension?
     @State private var items: [AnimeCard] = []
     @State private var scheduleDays: [ScheduleDay] = []
     @State private var currentPage = 1
@@ -20,6 +25,8 @@ struct CatalogView: View {
     @State private var isLoadingMore = false
     @State private var errorMessage: String?
     @State private var activeTask: Task<Void, Never>?
+    @FocusState private var focusedFilterHeader: FilterDimension?
+    @FocusState private var focusedDrawerOption: String?
 
     private let columns = [
         GridItem(.adaptive(minimum: 250, maximum: 290), spacing: 36)
@@ -162,6 +169,7 @@ struct CatalogView: View {
 
                 Button {
                     guard mode != .schedule else { return }
+                    expandedDimension = nil
                     mode = .schedule
                     startReload()
                 } label: {
@@ -198,131 +206,211 @@ struct CatalogView: View {
             if mode == .directory {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 16) {
-                        Menu {
-                            ForEach(AnimeMediaTypeFilter.allCases) { option in
-                                Button {
-                                    applyQueryChange { $0.type = option }
-                                } label: {
-                                    filterMenuOptionLabel(option.rawValue, selected: query.type == option)
-                                }
-                            }
-                        } label: {
-                            filterMenuButtonLabel(
-                                prefix: "Tipo",
-                                value: query.type.rawValue,
-                                systemImage: "film.stack",
-                                active: query.type != .all
-                            )
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .tint(query.type != .all ? Color.accentColor : Color.white.opacity(0.16))
-                        .accessibilityIdentifier("filter_tipo")
-
-                        Menu {
-                            ForEach(AnimeStatusFilter.allCases) { option in
-                                Button {
-                                    applyQueryChange { $0.status = option }
-                                } label: {
-                                    filterMenuOptionLabel(option.rawValue, selected: query.status == option)
-                                }
-                            }
-                        } label: {
-                            filterMenuButtonLabel(
-                                prefix: "Estado",
-                                value: query.status.rawValue,
-                                systemImage: "antenna.radiowaves.left.and.right",
-                                active: query.status != .all
-                            )
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .tint(query.status != .all ? Color.accentColor : Color.white.opacity(0.16))
-                        .accessibilityIdentifier("filter_estado")
-
-                        Menu {
-                            ForEach(AnimeAudioFilter.allCases) { option in
-                                Button {
-                                    applyQueryChange { $0.audio = option }
-                                } label: {
-                                    filterMenuOptionLabel(option.rawValue, selected: query.audio == option)
-                                }
-                            }
-                        } label: {
-                            filterMenuButtonLabel(
-                                prefix: "Audio",
-                                value: query.audio.rawValue,
-                                systemImage: "captions.bubble",
-                                active: query.audio != .all
-                            )
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .tint(query.audio != .all ? Color.accentColor : Color.white.opacity(0.16))
-                        .accessibilityIdentifier("filter_audio")
-
-                        Menu {
-                            ForEach(AnimeGenreOption.catalog) { genre in
-                                Button {
-                                    applyQueryChange { $0.genreID = genre.id }
-                                } label: {
-                                    filterMenuOptionLabel(genre.name, selected: query.genreID == genre.id)
-                                }
-                            }
-                        } label: {
-                            filterMenuButtonLabel(
-                                prefix: "Género",
-                                value: query.selectedGenre.name,
-                                systemImage: "tag.fill",
-                                active: !query.genreID.isEmpty
-                            )
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .tint(!query.genreID.isEmpty ? Color.accentColor : Color.white.opacity(0.16))
-                        .accessibilityIdentifier("filter_genero")
-
-                        Menu {
-                            ForEach(AnimeOrderFilter.allCases) { order in
-                                Button {
-                                    applyQueryChange { $0.order = order }
-                                } label: {
-                                    filterMenuOptionLabel(order.rawValue, selected: query.order == order)
-                                }
-                            }
-                        } label: {
-                            filterMenuButtonLabel(
-                                prefix: "Orden",
-                                value: query.order.rawValue,
-                                systemImage: "arrow.up.arrow.down",
-                                active: query.order != .update
-                            )
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .tint(query.order != .update ? Color.accentColor : Color.white.opacity(0.16))
-                        .accessibilityIdentifier("filter_orden")
+                        filterHeaderButton(
+                            dimension: .type,
+                            prefix: "Tipo",
+                            value: query.type.rawValue,
+                            systemImage: "film.stack",
+                            active: query.type != .all,
+                            identifier: "filter_tipo"
+                        )
+                        filterHeaderButton(
+                            dimension: .status,
+                            prefix: "Estado",
+                            value: query.status.rawValue,
+                            systemImage: "antenna.radiowaves.left.and.right",
+                            active: query.status != .all,
+                            identifier: "filter_estado"
+                        )
+                        filterHeaderButton(
+                            dimension: .audio,
+                            prefix: "Audio",
+                            value: query.audio.rawValue,
+                            systemImage: "captions.bubble",
+                            active: query.audio != .all,
+                            identifier: "filter_audio"
+                        )
+                        filterHeaderButton(
+                            dimension: .genre,
+                            prefix: "Género",
+                            value: query.selectedGenre.name,
+                            systemImage: "tag.fill",
+                            active: !query.genreID.isEmpty,
+                            identifier: "filter_genero"
+                        )
+                        filterHeaderButton(
+                            dimension: .order,
+                            prefix: "Orden",
+                            value: query.order.rawValue,
+                            systemImage: "arrow.up.arrow.down",
+                            active: query.order != .update,
+                            identifier: "filter_orden"
+                        )
                     }
                     .padding(.horizontal, 60)
                     .padding(.vertical, 8)
                 }
                 .focusSection()
+
+                if let expandedDimension {
+                    expandedFilterDrawer(for: expandedDimension)
+                }
             }
         }
     }
 
-    private func filterMenuButtonLabel(prefix: String, value: String, systemImage: String, active: Bool) -> some View {
-        HStack(spacing: 8) {
-            Image(systemName: systemImage)
-            Text(active ? "\(prefix): \(value)" : prefix)
-                .lineLimit(1)
-            Image(systemName: "chevron.down")
-                .font(.caption.weight(.bold))
+    private func filterHeaderButton(
+        dimension: FilterDimension,
+        prefix: String,
+        value: String,
+        systemImage: String,
+        active: Bool,
+        identifier: String
+    ) -> some View {
+        let isExpanded = expandedDimension == dimension
+        return Button {
+            if expandedDimension == dimension {
+                expandedDimension = nil
+            } else {
+                expandedDimension = dimension
+                focusedDrawerOption = initialFocusID(for: dimension)
+            }
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: systemImage)
+                Text(active ? "\(prefix): \(value)" : prefix)
+                    .lineLimit(1)
+                Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
+                    .font(.caption.weight(.bold))
+            }
+        }
+        .buttonStyle(.borderedProminent)
+        .tint(active || isExpanded ? Color.accentColor : Color.white.opacity(0.16))
+        .focused($focusedFilterHeader, equals: dimension)
+        .accessibilityIdentifier(identifier)
+    }
+
+    private func initialFocusID(for dimension: FilterDimension) -> String {
+        switch dimension {
+        case .type: return "type_\(query.type.rawValue)"
+        case .status: return "status_\(query.status.rawValue)"
+        case .audio: return "audio_\(query.audio.rawValue)"
+        case .genre: return "genre_\(query.genreID)"
+        case .order: return "order_\(query.order.rawValue)"
         }
     }
 
-    @ViewBuilder
-    private func filterMenuOptionLabel(_ title: String, selected: Bool) -> some View {
-        if selected {
-            Label(title, systemImage: "checkmark")
-        } else {
-            Text(title)
+    private func expandedFilterDrawer(for dimension: FilterDimension) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                if dimension == .genre {
+                    LazyHGrid(
+                        rows: [GridItem(.fixed(66), spacing: 14), GridItem(.fixed(66), spacing: 14)],
+                        spacing: 14
+                    ) {
+                        ForEach(AnimeGenreOption.catalog) { genre in
+                            filterOptionButton(
+                                title: genre.name,
+                                selected: query.genreID == genre.id,
+                                focusID: "genre_\(genre.id)",
+                                identifier: "filter_option_\(genre.name)"
+                            ) {
+                                selectOption(dimension: .genre) { $0.genreID = genre.id }
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 24)
+                    .padding(.vertical, 14)
+                } else {
+                    HStack(spacing: 14) {
+                        switch dimension {
+                        case .type:
+                            ForEach(AnimeMediaTypeFilter.allCases) { option in
+                                filterOptionButton(
+                                    title: option.rawValue,
+                                    selected: query.type == option,
+                                    focusID: "type_\(option.rawValue)",
+                                    identifier: "filter_option_\(option.rawValue)"
+                                ) {
+                                    selectOption(dimension: .type) { $0.type = option }
+                                }
+                            }
+                        case .status:
+                            ForEach(AnimeStatusFilter.allCases) { option in
+                                filterOptionButton(
+                                    title: option.rawValue,
+                                    selected: query.status == option,
+                                    focusID: "status_\(option.rawValue)",
+                                    identifier: "filter_option_\(option.rawValue)"
+                                ) {
+                                    selectOption(dimension: .status) { $0.status = option }
+                                }
+                            }
+                        case .audio:
+                            ForEach(AnimeAudioFilter.allCases) { option in
+                                filterOptionButton(
+                                    title: option.rawValue,
+                                    selected: query.audio == option,
+                                    focusID: "audio_\(option.rawValue)",
+                                    identifier: "filter_option_\(option.rawValue)"
+                                ) {
+                                    selectOption(dimension: .audio) { $0.audio = option }
+                                }
+                            }
+                        case .order:
+                            ForEach(AnimeOrderFilter.allCases) { option in
+                                filterOptionButton(
+                                    title: option.rawValue,
+                                    selected: query.order == option,
+                                    focusID: "order_\(option.rawValue)",
+                                    identifier: "filter_option_\(option.rawValue)"
+                                ) {
+                                    selectOption(dimension: .order) { $0.order = option }
+                                }
+                            }
+                        case .genre:
+                            EmptyView()
+                        }
+                    }
+                    .padding(.horizontal, 24)
+                    .padding(.vertical, 14)
+                }
+            }
+            .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .padding(.horizontal, 60)
         }
+        .focusSection()
+        .onExitCommand {
+            let returnTarget = dimension
+            expandedDimension = nil
+            focusedFilterHeader = returnTarget
+        }
+    }
+
+    private func filterOptionButton(
+        title: String,
+        selected: Bool,
+        focusID: String,
+        identifier: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            if selected {
+                Label(title, systemImage: "checkmark")
+            } else {
+                Text(title)
+            }
+        }
+        .buttonStyle(.borderedProminent)
+        .tint(selected ? Color.accentColor : Color.white.opacity(0.18))
+        .focused($focusedDrawerOption, equals: focusID)
+        .accessibilityIdentifier(identifier)
+    }
+
+    private func selectOption(dimension: FilterDimension, update: (inout AnimeDirectoryQuery) -> Void) {
+        expandedDimension = nil
+        focusedFilterHeader = dimension
+        applyQueryChange(update)
     }
 
     private var scheduleContent: some View {
@@ -377,6 +465,7 @@ struct CatalogView: View {
     }
 
     private func resetFilters() {
+        expandedDimension = nil
         query = AnimeDirectoryQuery()
         startReload()
     }

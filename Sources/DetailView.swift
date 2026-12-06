@@ -16,6 +16,9 @@ struct AnimeDetailView: View {
 
     var body: some View {
         ZStack {
+            Color(red: 0.05, green: 0.06, blue: 0.08)
+                .ignoresSafeArea()
+
             if let detail {
                 AsyncImage(url: detail.imageURL) { phase in
                     if case .success(let image) = phase {
