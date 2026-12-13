@@ -106,25 +106,32 @@ struct CatalogView: View {
                     .frame(maxWidth: .infinity)
                     .padding(.top, 90)
                 } else {
-                    LazyVGrid(columns: columns, spacing: 48) {
-                        ForEach(items) { card in
-                            let cardKey = canonicalURLKey(card.url)
-                            Button {
-                                if card.isEpisode {
-                                    onPlayEpisode(card.url)
-                                } else {
-                                    onSelectSeries(card.url)
+                    let rows = stride(from: 0, to: items.count, by: 5).map {
+                        Array(items[$0..<min($0 + 5, items.count)])
+                    }
+                    LazyVStack(alignment: .leading, spacing: 48) {
+                        ForEach(Array(rows.enumerated()), id: \.offset) { _, rowItems in
+                            HStack(spacing: 36) {
+                                ForEach(rowItems) { card in
+                                    let cardKey = canonicalURLKey(card.url)
+                                    Button {
+                                        if card.isEpisode {
+                                            onPlayEpisode(card.url)
+                                        } else {
+                                            onSelectSeries(card.url)
+                                        }
+                                    } label: {
+                                        AnimePosterCard(card: card)
+                                    }
+                                    .buttonStyle(.card)
+                                    .id(cardKey)
+                                    .focused($focusedItemID, equals: cardKey)
                                 }
-                            } label: {
-                                AnimePosterCard(card: card)
+                                Spacer(minLength: 0)
                             }
-                            .buttonStyle(.card)
-                            .id(cardKey)
-                            .focused($focusedItemID, equals: cardKey)
                         }
                     }
                     .padding(.horizontal, 60)
-                    .focusSection()
 
                     HStack {
                         Spacer()
@@ -134,13 +141,17 @@ struct CatalogView: View {
                                 Task { await loadMore() }
                             } label: {
                                 HStack(spacing: 12) {
-                                    if isLoadingMore {
-                                        ProgressView()
-                                    } else {
-                                        Image(systemName: "plus.circle")
+                                    ZStack {
+                                        if isLoadingMore {
+                                            ProgressView()
+                                        } else {
+                                            Image(systemName: "plus.circle")
+                                        }
                                     }
+                                    .frame(width: 28, height: 28)
                                     Text(isLoadingMore ? "Cargando página \(currentPage + 1)…" : "Cargar más")
                                 }
+                                .frame(minWidth: 460)
                             }
                             .buttonStyle(.borderedProminent)
                             .id("cat_load_more")
@@ -152,7 +163,9 @@ struct CatalogView: View {
                         }
                         Spacer()
                     }
+                    .frame(maxWidth: .infinity)
                     .padding(.vertical, 24)
+                    .focusSection()
                 }
             }
             .padding(.bottom, 60)
@@ -748,25 +761,32 @@ struct SearchView: View {
                     .frame(maxWidth: .infinity)
                     .padding(.top, 70)
                 } else if !filteredResults.isEmpty {
-                    LazyVGrid(columns: columns, spacing: 48) {
-                        ForEach(filteredResults) { card in
-                            let cardKey = canonicalURLKey(card.url)
-                            Button {
-                                if card.isEpisode {
-                                    onPlayEpisode(card.url)
-                                } else {
-                                    onSelectSeries(card.url)
+                    let rows = stride(from: 0, to: filteredResults.count, by: 5).map {
+                        Array(filteredResults[$0..<min($0 + 5, filteredResults.count)])
+                    }
+                    LazyVStack(alignment: .leading, spacing: 48) {
+                        ForEach(Array(rows.enumerated()), id: \.offset) { _, rowItems in
+                            HStack(spacing: 36) {
+                                ForEach(rowItems) { card in
+                                    let cardKey = canonicalURLKey(card.url)
+                                    Button {
+                                        if card.isEpisode {
+                                            onPlayEpisode(card.url)
+                                        } else {
+                                            onSelectSeries(card.url)
+                                        }
+                                    } label: {
+                                        AnimePosterCard(card: card)
+                                    }
+                                    .buttonStyle(.card)
+                                    .id(cardKey)
+                                    .focused($focusedItemID, equals: cardKey)
                                 }
-                            } label: {
-                                AnimePosterCard(card: card)
+                                Spacer(minLength: 0)
                             }
-                            .buttonStyle(.card)
-                            .id(cardKey)
-                            .focused($focusedItemID, equals: cardKey)
                         }
                     }
                     .padding(.horizontal, 60)
-                    .focusSection()
 
                     if hasMorePages {
                         HStack {
@@ -776,20 +796,26 @@ struct SearchView: View {
                                 Task { await loadMoreResults() }
                             } label: {
                                 HStack(spacing: 12) {
-                                    if isLoadingMore {
-                                        ProgressView()
-                                    } else {
-                                        Image(systemName: "plus.circle")
+                                    ZStack {
+                                        if isLoadingMore {
+                                            ProgressView()
+                                        } else {
+                                            Image(systemName: "plus.circle")
+                                        }
                                     }
+                                    .frame(width: 28, height: 28)
                                     Text(isLoadingMore ? "Cargando página \(currentPage + 1)…" : "Cargar más resultados")
                                 }
+                                .frame(minWidth: 460)
                             }
                             .buttonStyle(.borderedProminent)
                             .id("search_load_more")
                             .focused($focusedItemID, equals: "search_load_more")
                             Spacer()
                         }
+                        .frame(maxWidth: .infinity)
                         .padding(.vertical, 20)
+                        .focusSection()
                     }
                 }
             }
