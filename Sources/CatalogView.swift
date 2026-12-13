@@ -158,7 +158,6 @@ struct CatalogView: View {
             }
             .padding(.bottom, 60)
         }
-        }
         .onChange(of: pendingFocusID) { _, targetID in
             guard let targetID else { return }
             Task { @MainActor in
@@ -169,6 +168,7 @@ struct CatalogView: View {
                 focusedItemID = targetID
                 pendingFocusID = nil
             }
+        }
         }
         .task {
             if items.isEmpty && scheduleDays.isEmpty {
@@ -793,7 +793,6 @@ struct SearchView: View {
             }
             .padding(.bottom, 60)
         }
-        }
         .onChange(of: pendingFocusID) { _, targetID in
             guard let targetID else { return }
             Task { @MainActor in
@@ -804,6 +803,7 @@ struct SearchView: View {
                 focusedItemID = targetID
                 pendingFocusID = nil
             }
+        }
         }
         .searchable(text: $query, prompt: "Buscar anime en AnimeID")
         .onSubmit(of: .search) {
