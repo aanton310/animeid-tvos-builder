@@ -153,7 +153,6 @@ struct CatalogView: View {
                         Spacer()
                     }
                     .padding(.vertical, 24)
-                    .focusSection()
                 }
             }
             .padding(.bottom, 60)
@@ -161,11 +160,15 @@ struct CatalogView: View {
         .onChange(of: pendingFocusID) { _, targetID in
             guard let targetID else { return }
             Task { @MainActor in
-                try? await Task.sleep(for: .milliseconds(90))
-                withAnimation(.easeInOut(duration: 0.2)) {
-                    proxy.scrollTo(targetID, anchor: .center)
-                }
+                try? await Task.sleep(for: .milliseconds(60))
+                proxy.scrollTo(targetID, anchor: .center)
+                try? await Task.sleep(for: .milliseconds(150))
                 focusedItemID = targetID
+                try? await Task.sleep(for: .milliseconds(80))
+                if focusedItemID != targetID {
+                    proxy.scrollTo(targetID, anchor: .center)
+                    focusedItemID = targetID
+                }
                 pendingFocusID = nil
             }
         }
@@ -787,7 +790,6 @@ struct SearchView: View {
                             Spacer()
                         }
                         .padding(.vertical, 20)
-                        .focusSection()
                     }
                 }
             }
@@ -796,11 +798,15 @@ struct SearchView: View {
         .onChange(of: pendingFocusID) { _, targetID in
             guard let targetID else { return }
             Task { @MainActor in
-                try? await Task.sleep(for: .milliseconds(90))
-                withAnimation(.easeInOut(duration: 0.2)) {
-                    proxy.scrollTo(targetID, anchor: .center)
-                }
+                try? await Task.sleep(for: .milliseconds(60))
+                proxy.scrollTo(targetID, anchor: .center)
+                try? await Task.sleep(for: .milliseconds(150))
                 focusedItemID = targetID
+                try? await Task.sleep(for: .milliseconds(80))
+                if focusedItemID != targetID {
+                    proxy.scrollTo(targetID, anchor: .center)
+                    focusedItemID = targetID
+                }
                 pendingFocusID = nil
             }
         }

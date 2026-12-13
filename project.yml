@@ -26,3 +26,31 @@ targets:
         CODE_SIGN_IDENTITY: ""
         CODE_SIGNING_REQUIRED: "NO"
         CODE_SIGNING_ALLOWED: "NO"
+  AnimeIDTVUITests:
+    type: bundle.ui-testing
+    platform: tvOS
+    deploymentTarget: "18.0"
+    sources:
+      - UITests
+    dependencies:
+      - target: AnimeIDTV
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: "YES"
+        PRODUCT_BUNDLE_IDENTIFIER: com.custom.tvos.animeid.uitests
+        TEST_TARGET_NAME: AnimeIDTV
+        SWIFT_VERSION: "5.0"
+        SUPPORTED_PLATFORMS: "appletvos appletvsimulator"
+        TVOS_DEPLOYMENT_TARGET: "18.0"
+        CODE_SIGN_IDENTITY: ""
+        CODE_SIGNING_REQUIRED: "NO"
+        CODE_SIGNING_ALLOWED: "NO"
+schemes:
+  AnimeIDTV:
+    build:
+      targets:
+        AnimeIDTV: all
+        AnimeIDTVUITests: [test]
+    test:
+      targets:
+        - AnimeIDTVUITests
