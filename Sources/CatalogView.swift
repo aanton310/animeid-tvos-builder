@@ -25,8 +25,10 @@ struct CatalogView: View {
     @State private var isLoadingMore = false
     @State private var errorMessage: String?
     @State private var activeTask: Task<Void, Never>?
+    @State private var pendingFocusID: String?
     @FocusState private var focusedFilterHeader: FilterDimension?
     @FocusState private var focusedDrawerOption: String?
+    @FocusState private var focusedItemID: String?
 
     private let columns = [
         GridItem(.adaptive(minimum: 250, maximum: 290), spacing: 36)
@@ -45,6 +47,7 @@ struct CatalogView: View {
     }
 
     var body: some View {
+        ScrollViewReader { proxy in
         ScrollView {
             VStack(alignment: .leading, spacing: 26) {
                 if fixedFilter == nil {
@@ -105,6 +108,7 @@ struct CatalogView: View {
                 } else {
                     LazyVGrid(columns: columns, spacing: 48) {
                         ForEach(items) { card in
+                            let cardKey = canonicalURLKey(card.url)
                             Button {
                                 if card.isEpisode {
                                     onPlayEpisode(card.url)
@@ -115,6 +119,8 @@ struct CatalogView: View {
                                 AnimePosterCard(card: card)
                             }
                             .buttonStyle(.card)
+                            .id(cardKey)
+                            .focused($focusedItemID, equals: cardKey)
                         }
                     }
                     .padding(.horizontal, 60)
@@ -124,16 +130,21 @@ struct CatalogView: View {
                         Spacer()
                         if hasMorePages {
                             Button {
+                                guard !isLoadingMore else { return }
                                 Task { await loadMore() }
                             } label: {
-                                if isLoadingMore {
-                                    ProgressView()
-                                } else {
-                                    Label("Cargar más", systemImage: "plus.circle")
+                                HStack(spacing: 12) {
+                                    if isLoadingMore {
+                                        ProgressView()
+                                    } else {
+                                        Image(systemName: "plus.circle")
+                                    }
+                                    Text(isLoadingMore ? "Cargando página \(currentPage + 1)…" : "Cargar más")
                                 }
                             }
                             .buttonStyle(.borderedProminent)
-                            .disabled(isLoadingMore)
+                            .id("cat_load_more")
+                            .focused($focusedItemID, equals: "cat_load_more")
                         } else {
                             Text("Mostrando \(items.count) resultados")
                                 .font(.callout)
@@ -142,9 +153,22 @@ struct CatalogView: View {
                         Spacer()
                     }
                     .padding(.vertical, 24)
+                    .focusSection()
                 }
             }
             .padding(.bottom, 60)
+        }
+        }
+        .onChange(of: pendingFocusID) { _, targetID in
+            guard let targetID else { return }
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(90))
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    proxy.scrollTo(targetID, anchor: .center)
+                }
+                focusedItemID = targetID
+                pendingFocusID = nil
+            }
         }
         .task {
             if items.isEmpty && scheduleDays.isEmpty {
@@ -519,6 +543,7 @@ struct CatalogView: View {
             items.append(contentsOf: filtered)
             currentPage = nextPage
             hasMorePages = !filtered.isEmpty && more.count >= 20
+            pendingFocusID = filtered.first.map { canonicalURLKey($0.url) } ?? items.last.map { canonicalURLKey($0.url) }
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -641,6 +666,8 @@ struct SearchView: View {
     @State private var lastSearchedQuery = ""
     @State private var errorMessage: String?
     @State private var activeSearchTask: Task<Void, Never>?
+    @State private var pendingFocusID: String?
+    @FocusState private var focusedItemID: String?
 
     private let columns = [
         GridItem(.adaptive(minimum: 250, maximum: 290), spacing: 36)
@@ -666,6 +693,7 @@ struct SearchView: View {
     }
 
     var body: some View {
+        ScrollViewReader { proxy in
         ScrollView {
             VStack(alignment: .leading, spacing: 28) {
                 if !results.isEmpty {
@@ -719,6 +747,7 @@ struct SearchView: View {
                 } else if !filteredResults.isEmpty {
                     LazyVGrid(columns: columns, spacing: 48) {
                         ForEach(filteredResults) { card in
+                            let cardKey = canonicalURLKey(card.url)
                             Button {
                                 if card.isEpisode {
                                     onPlayEpisode(card.url)
@@ -729,6 +758,8 @@ struct SearchView: View {
                                 AnimePosterCard(card: card)
                             }
                             .buttonStyle(.card)
+                            .id(cardKey)
+                            .focused($focusedItemID, equals: cardKey)
                         }
                     }
                     .padding(.horizontal, 60)
@@ -738,23 +769,41 @@ struct SearchView: View {
                         HStack {
                             Spacer()
                             Button {
+                                guard !isLoadingMore else { return }
                                 Task { await loadMoreResults() }
                             } label: {
-                                if isLoadingMore {
-                                    ProgressView()
-                                } else {
-                                    Label("Cargar más resultados", systemImage: "plus.circle")
+                                HStack(spacing: 12) {
+                                    if isLoadingMore {
+                                        ProgressView()
+                                    } else {
+                                        Image(systemName: "plus.circle")
+                                    }
+                                    Text(isLoadingMore ? "Cargando página \(currentPage + 1)…" : "Cargar más resultados")
                                 }
                             }
                             .buttonStyle(.borderedProminent)
-                            .disabled(isLoadingMore)
+                            .id("search_load_more")
+                            .focused($focusedItemID, equals: "search_load_more")
                             Spacer()
                         }
                         .padding(.vertical, 20)
+                        .focusSection()
                     }
                 }
             }
             .padding(.bottom, 60)
+        }
+        }
+        .onChange(of: pendingFocusID) { _, targetID in
+            guard let targetID else { return }
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(90))
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    proxy.scrollTo(targetID, anchor: .center)
+                }
+                focusedItemID = targetID
+                pendingFocusID = nil
+            }
         }
         .searchable(text: $query, prompt: "Buscar anime en AnimeID")
         .onSubmit(of: .search) {
@@ -941,6 +990,7 @@ struct SearchView: View {
             results.append(contentsOf: filtered)
             currentPage = nextPage
             hasMorePages = !filtered.isEmpty && more.count >= 24
+            pendingFocusID = filtered.first.map { canonicalURLKey($0.url) } ?? filteredResults.last.map { canonicalURLKey($0.url) }
         } catch {
             errorMessage = error.localizedDescription
         }
