@@ -60,7 +60,7 @@ struct RootTVView: View {
                 CatalogView(
                     fixedFilter: nil,
                     onSelectSeries: openSeries,
-                    onPlayEpisode: playEpisodeDirectlyOrChoose
+                    onPlayEpisode: { playEpisodeDirectlyOrChoose($0) }
                 )
                 .tag(AnimeIDRootTab.directorio)
                 .tabItem {
@@ -78,7 +78,7 @@ struct RootTVView: View {
 
                 HistoryView(
                     onSelectSeries: openSeries,
-                    onPlayEpisode: playEpisodeDirectlyOrChoose,
+                    onPlayEpisode: { playEpisodeDirectlyOrChoose($0) },
                     onBrowseDirectory: { selectedTab = .directorio }
                 )
                 .tag(AnimeIDRootTab.historial)
@@ -88,7 +88,7 @@ struct RootTVView: View {
 
                 SearchView(
                     onSelectSeries: openSeries,
-                    onPlayEpisode: playEpisodeDirectlyOrChoose
+                    onPlayEpisode: { playEpisodeDirectlyOrChoose($0) }
                 )
                 .tag(AnimeIDRootTab.buscar)
                 .tabItem {
