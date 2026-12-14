@@ -48,7 +48,7 @@ struct RootTVView: View {
             TabView(selection: $selectedTab) {
                 HomeView(
                     onSelectSeries: openSeries,
-                    onPlayEpisode: playEpisodeDirectlyOrChoose
+                    onPlayEpisode: openSeriesFromEpisode
                 )
                 .tag(AnimeIDRootTab.inicio)
                 .tabItem {
@@ -142,6 +142,29 @@ struct RootTVView: View {
         let route = SeriesRoute(url: url)
         guard navigationPath.last?.id != route.id else { return }
         navigationPath.append(route)
+    }
+
+    private func openSeriesFromEpisode(_ episodeURL: URL) {
+        if episodeURL.path.hasPrefix("/anime/") {
+            openSeries(episodeURL)
+            return
+        }
+        guard !isQuickResolving else { return }
+        isQuickResolving = true
+        Task {
+            do {
+                let info = try await AnimeIDService.shared.fetchEpisodeInfo(url: episodeURL)
+                isQuickResolving = false
+                if let seriesURL = info.seriesURL {
+                    openSeries(seriesURL)
+                } else {
+                    episodeSheetTarget = EpisodeSheetTarget(url: episodeURL)
+                }
+            } catch {
+                isQuickResolving = false
+                episodeSheetTarget = EpisodeSheetTarget(url: episodeURL)
+            }
+        }
     }
 
     private func playEpisodeDirectlyOrChoose(_ episodeURL: URL) {
