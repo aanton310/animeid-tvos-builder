@@ -40,6 +40,8 @@ struct RootTVView: View {
     @State private var navigationPath: [SeriesRoute] = []
     @State private var episodeSheetTarget: EpisodeSheetTarget?
     @State private var activeStream: ResolvedStream?
+    @State private var activeEpisodes: [EpisodeItem] = []
+    @State private var activeEpisodeIndex: Int?
     @State private var isQuickResolving = false
     @State private var quickResolveError: String?
 
@@ -103,7 +105,9 @@ struct RootTVView: View {
                     }
             }
             .navigationDestination(for: SeriesRoute.self) { route in
-                AnimeDetailView(seriesURL: route.url, onPlayEpisode: playEpisodeDirectlyOrChoose)
+                AnimeDetailView(seriesURL: route.url) { episodeURL, episodes, index in
+                    playEpisodeDirectlyOrChoose(episodeURL, episodes: episodes, currentIndex: index)
+                }
             }
         }
         .overlay {
@@ -116,12 +120,18 @@ struct RootTVView: View {
                 episodeURL: target.url,
                 onOpenSeries: openSeries,
                 onPlayStream: { stream in
+                    activeEpisodes = []
+                    activeEpisodeIndex = nil
                     activeStream = stream
                 }
             )
         }
         .fullScreenCover(item: $activeStream) { stream in
-            FullScreenPlayerContainer(stream: stream)
+            FullScreenPlayerContainer(
+                stream: stream,
+                episodes: activeEpisodes,
+                currentIndex: activeEpisodeIndex
+            )
         }
         .alert("No se pudo reproducir", isPresented: Binding(
             get: { quickResolveError != nil },
@@ -167,7 +177,11 @@ struct RootTVView: View {
         }
     }
 
-    private func playEpisodeDirectlyOrChoose(_ episodeURL: URL) {
+    private func playEpisodeDirectlyOrChoose(
+        _ episodeURL: URL,
+        episodes: [EpisodeItem] = [],
+        currentIndex: Int? = nil
+    ) {
         guard !isQuickResolving else { return }
         isQuickResolving = true
         Task {
@@ -175,6 +189,8 @@ struct RootTVView: View {
                 let info = try await AnimeIDService.shared.fetchEpisodeInfo(url: episodeURL)
                 let stream = try await AnimeIDService.shared.resolveBestPlayableStream(for: info, episodeURL: episodeURL)
                 isQuickResolving = false
+                activeEpisodes = episodes
+                activeEpisodeIndex = currentIndex
                 activeStream = stream
             } catch {
                 isQuickResolving = false

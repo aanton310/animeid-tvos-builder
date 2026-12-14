@@ -9,7 +9,7 @@ struct AnimeDetailView: View {
     }
 
     let seriesURL: URL
-    let onPlayEpisode: (URL) -> Void
+    let onPlayEpisode: (URL, [EpisodeItem], Int?) -> Void
 
     @ObservedObject private var history = WatchHistoryStore.shared
     @ObservedObject private var likedStore = LikedAnimesStore.shared
@@ -136,7 +136,7 @@ struct AnimeDetailView: View {
                 HStack(spacing: 20) {
                     if let first = detail.episodes.last {
                         Button {
-                            onPlayEpisode(first.url)
+                            onPlayEpisode(first.url, detail.episodes, detail.episodes.count - 1)
                         } label: {
                             Label("Empezar Ep. \(first.number)", systemImage: "play.fill")
                         }
@@ -146,7 +146,7 @@ struct AnimeDetailView: View {
 
                     if let latest = detail.episodes.first, detail.episodes.count > 1 {
                         Button {
-                            onPlayEpisode(latest.url)
+                            onPlayEpisode(latest.url, detail.episodes, 0)
                         } label: {
                             Label("Último Ep. \(latest.number)", systemImage: "bolt.fill")
                         }
@@ -190,10 +190,10 @@ struct AnimeDetailView: View {
                 .font(.title2.weight(.bold))
 
             LazyVStack(spacing: 16) {
-                ForEach(detail.episodes) { episode in
+                ForEach(Array(detail.episodes.enumerated()), id: \.element.id) { index, episode in
                     let watched = history.isWatched(episode.url)
                     Button {
-                        onPlayEpisode(episode.url)
+                        onPlayEpisode(episode.url, detail.episodes, index)
                     } label: {
                         HStack(spacing: 20) {
                             Text("EP \(episode.number)")
