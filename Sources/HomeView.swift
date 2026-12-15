@@ -105,11 +105,15 @@ struct HomeView: View {
                 HStack(spacing: 30) {
                     ForEach(history.entries.prefix(15)) { entry in
                         let card = AnimeCard(
+                            id: "continue-\(entry.id)",
                             title: entry.seriesTitle ?? entry.episodeTitle,
-                            subtitle: entry.episodeTitle,
-                            badge: "HISTORIAL",
-                            url: entry.seriesURL ?? entry.episodeURL,
+                            seriesTitle: entry.seriesTitle ?? entry.episodeTitle,
+                            episodeLabel: entry.episodeTitle,
                             imageURL: entry.imageURL,
+                            url: entry.seriesURL ?? entry.episodeURL,
+                            badge: "HISTORIAL",
+                            audioBadge: "",
+                            timeAgo: "",
                             isEpisode: entry.seriesURL == nil
                         )
                         Button {
