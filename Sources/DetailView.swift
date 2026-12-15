@@ -2,6 +2,7 @@ import SwiftUI
 
 struct AnimeDetailView: View {
     private enum DetailFocusTarget: Hashable {
+        case resume
         case start
         case latest
         case like
@@ -9,6 +10,7 @@ struct AnimeDetailView: View {
     }
 
     let seriesURL: URL
+    var isPlayerPresented: Bool = false
     let onPlayEpisode: (URL, [EpisodeItem], Int?) -> Void
 
     @ObservedObject private var history = WatchHistoryStore.shared
@@ -77,6 +79,42 @@ struct AnimeDetailView: View {
         .task(id: canonicalURLKey(seriesURL)) {
             await loadDetail()
         }
+        .onChange(of: isPlayerPresented) { _, presented in
+            if !presented {
+                restoreDefaultFocus()
+            }
+        }
+        .onAppear {
+            if detail != nil && !isPlayerPresented && focusedAction == nil {
+                restoreDefaultFocus()
+            }
+        }
+    }
+
+    private func restoreDefaultFocus() {
+        guard let detail else { return }
+        let target: DetailFocusTarget? = resumeEpisodeMatch(in: detail) != nil
+            ? .resume
+            : (detail.episodes.isEmpty ? .like : .start)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
+            if focusedAction == nil {
+                focusedAction = target
+            }
+        }
+    }
+
+    private func resumeEpisodeMatch(in detail: AnimeDetail) -> (index: Int, episode: EpisodeItem)? {
+        let seriesKey = canonicalURLKey(detail.seriesURL)
+        if let entry = history.entries.first(where: { $0.seriesURL.map { canonicalURLKey($0) == seriesKey } ?? false }) {
+            let epKey = canonicalURLKey(entry.episodeURL)
+            if let idx = detail.episodes.firstIndex(where: { canonicalURLKey($0.url) == epKey }) {
+                return (idx, detail.episodes[idx])
+            }
+        }
+        if let idx = detail.episodes.firstIndex(where: { history.isWatched($0.url) }) {
+            return (idx, detail.episodes[idx])
+        }
+        return nil
     }
 
     private func headerSection(_ detail: AnimeDetail) -> some View {
@@ -134,6 +172,16 @@ struct AnimeDetailView: View {
                 }
 
                 HStack(spacing: 20) {
+                    if let resume = resumeEpisodeMatch(in: detail) {
+                        Button {
+                            onPlayEpisode(resume.episode.url, detail.episodes, resume.index)
+                        } label: {
+                            Label("Continuar Ep. \(resume.episode.number)", systemImage: "play.circle.fill")
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .focused($focusedAction, equals: .resume)
+                    }
+
                     if let first = detail.episodes.last {
                         Button {
                             onPlayEpisode(first.url, detail.episodes, detail.episodes.count - 1)
@@ -141,6 +189,7 @@ struct AnimeDetailView: View {
                             Label("Empezar Ep. \(first.number)", systemImage: "play.fill")
                         }
                         .buttonStyle(.borderedProminent)
+                        .tint(resumeEpisodeMatch(in: detail) == nil ? Color.accentColor : Color.white.opacity(0.18))
                         .focused($focusedAction, equals: .start)
                     }
 

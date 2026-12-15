@@ -14,7 +14,7 @@ struct HomeView: View {
 
     var body: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 44) {
+            VStack(alignment: .leading, spacing: 44) {
                 if isLoading && latestEpisodes.isEmpty {
                     HStack {
                         Spacer()
@@ -47,6 +47,10 @@ struct HomeView: View {
                         heroShelf
                     }
 
+                    if !history.entries.isEmpty {
+                        continueWatchingShelf
+                    }
+
                     if !latestEpisodes.isEmpty {
                         shelfSection(title: "Últimos episodios", items: latestEpisodes, landscape: true)
                     }
@@ -58,6 +62,7 @@ struct HomeView: View {
             }
             .padding(.bottom, 60)
         }
+        .scrollClipDisabled()
         .task {
             if latestEpisodes.isEmpty {
                 await loadHome()
@@ -72,7 +77,7 @@ struct HomeView: View {
                 .padding(.horizontal, 60)
 
             ScrollView(.horizontal, showsIndicators: false) {
-                LazyHStack(spacing: 36) {
+                HStack(spacing: 36) {
                     ForEach(heroes) { hero in
                         Button {
                             onSelectSeries(hero.seriesURL)
@@ -85,7 +90,57 @@ struct HomeView: View {
                 .padding(.horizontal, 60)
                 .padding(.vertical, 20)
             }
+            .scrollClipDisabled()
         }
+        .focusSection()
+    }
+
+    private var continueWatchingShelf: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            Text("Continuar viendo")
+                .font(.title2.weight(.bold))
+                .padding(.horizontal, 60)
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 30) {
+                    ForEach(history.entries.prefix(15)) { entry in
+                        let card = AnimeCard(
+                            title: entry.seriesTitle ?? entry.episodeTitle,
+                            subtitle: entry.episodeTitle,
+                            badge: "HISTORIAL",
+                            url: entry.seriesURL ?? entry.episodeURL,
+                            imageURL: entry.imageURL,
+                            isEpisode: entry.seriesURL == nil
+                        )
+                        Button {
+                            if let seriesURL = entry.seriesURL {
+                                onSelectSeries(seriesURL)
+                            } else {
+                                onPlayEpisode(entry.episodeURL)
+                            }
+                        } label: {
+                            AnimePosterCard(
+                                card: card,
+                                isLandscape: true,
+                                watched: true
+                            )
+                        }
+                        .buttonStyle(.card)
+                        .contextMenu {
+                            Button(role: .destructive) {
+                                history.removeEntry(entry)
+                            } label: {
+                                Label("Quitar de Continuar viendo", systemImage: "trash")
+                            }
+                        }
+                    }
+                }
+                .padding(.horizontal, 60)
+                .padding(.vertical, 20)
+            }
+            .scrollClipDisabled()
+        }
+        .focusSection()
     }
 
     private func heroCard(_ hero: HeroBanner) -> some View {
@@ -177,7 +232,9 @@ struct HomeView: View {
                 .padding(.horizontal, 60)
                 .padding(.vertical, 20)
             }
+            .scrollClipDisabled()
         }
+        .focusSection()
     }
 
     private func loadHome() async {

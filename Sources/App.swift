@@ -105,7 +105,7 @@ struct RootTVView: View {
                     }
             }
             .navigationDestination(for: SeriesRoute.self) { route in
-                AnimeDetailView(seriesURL: route.url) { episodeURL, episodes, index in
+                AnimeDetailView(seriesURL: route.url, isPlayerPresented: activeStream != nil) { episodeURL, episodes, index in
                     playEpisodeDirectlyOrChoose(episodeURL, episodes: episodes, currentIndex: index)
                 }
             }

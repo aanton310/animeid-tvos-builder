@@ -197,6 +197,7 @@ struct FullScreenPlayerContainer: View {
     var episodes: [EpisodeItem] = []
     var currentIndex: Int? = nil
 
+    @Environment(\.dismiss) private var dismiss
     @State private var isLoadingNext = false
     @State private var nextError: String?
 
@@ -221,6 +222,9 @@ struct FullScreenPlayerContainer: View {
         }
         .onAppear {
             WatchHistoryStore.shared.recordWatch(stream: stream)
+        }
+        .onExitCommand {
+            dismiss()
         }
         .alert("No se pudo cargar el siguiente episodio", isPresented: Binding(
             get: { nextError != nil },
